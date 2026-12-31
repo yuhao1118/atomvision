@@ -18,6 +18,13 @@ def nativeTasks = wpilibTools.createExtractionTasks {
 
 nativeTasks.addToSourceSetResources(sourceSets.main)
 
+// Use Microsoft's official Maven Central ONNX Runtime artifacts.
+repositories {
+    mavenCentral {
+        content { includeGroup("com.microsoft.onnxruntime") }
+    }
+}
+
 dependencies {
     wpilibNatives project(path: ':photon-targeting', configuration: 'wpilibNatives')
     wpilibNatives wpilibTools.deps.wpilib("wpimath")
@@ -32,6 +39,14 @@ dependencies {
     wpilibNatives wpilibTools.deps.wpilib("telemetry")
     wpilibNatives wpilibTools.deps.wpilib("tunables")
     wpilibNatives wpilibTools.deps.wpilibOpenCv(openCVversion)
+
+    // Java backend is compiled everywhere; only the real macOS package ships the ORT runtime.
+    def ort = "com.microsoft.onnxruntime:onnxruntime:1.32.0"
+    if (wpilibNativeName == "macarm64") {
+        implementation ort
+    } else {
+        compileOnly ort
+    }
 
     // These stay as implementation dependencies since they don't have native code that gets packaged
     implementation 'org.zeroturnaround:zt-zip:1.14'

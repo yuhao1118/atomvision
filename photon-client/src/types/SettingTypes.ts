@@ -23,7 +23,7 @@ export interface ObjectDetectionModelProperties {
   labels: string[];
   resolutionWidth: number;
   resolutionHeight: number;
-  family: "RKNN" | "RUBIK" | "OPENVINO";
+  family: "RKNN" | "RUBIK" | "OPENVINO" | "COREML";
   version: "YOLOV5" | "YOLOV8" | "YOLOV11";
 }
 

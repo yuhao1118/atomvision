@@ -29,9 +29,9 @@ const importHeight = ref<number | null>(null);
 const importWidth = ref<number | null>(null);
 const importVersion = ref<string | number>("");
 
-// TODO gray out the button when model is uploading
+const importingModel = ref(false);
 const handleImport = async () => {
-  if (importModelFile.value === null) return;
+  if (importModelFile.value === null || importingModel.value) return;
 
   const formData = new FormData();
 
@@ -47,26 +47,24 @@ const handleImport = async () => {
     timeout: -1
   });
 
-  if (
-    await axiosPost("objectdetection/import", "import an object detection model", formData, {
+  importingModel.value = true;
+  try {
+    const imported = await axiosPost("objectdetection/import", "import an object detection model", formData, {
       headers: { "Content-Type": "multipart/form-data" },
       onUploadProgress: ({ progress }: { progress?: number }) => {
-        const uploadPercentage = (progress || 0) * 100.0;
-        if (uploadPercentage < 99.5) {
-          useStateStore().showSnackbarMessage({
-            message: "Object Detection Model Upload in Process, " + uploadPercentage.toFixed(2) + "% complete",
-            color: "secondary",
-            timeout: -1
-          });
-        }
+        const percent = Math.round((progress || 0) * 100);
+        useStateStore().showSnackbarMessage({
+          message: percent < 100 ? `Uploading model (${percent}%)` : "Validating model...",
+          color: "secondary",
+          timeout: -1
+        });
       }
-    })
-  ) {
-    useStateStore().showSnackbarMessage({
-      message: "Processing uploaded Object Detection Model...",
-      color: "secondary",
-      timeout: -1
     });
+    // Keep the form intact so a shape or label error can be corrected in place.
+    if (!imported) return;
+    useStateStore().showSnackbarMessage({ message: "Object detection model imported.", color: "success" });
+  } finally {
+    importingModel.value = false;
   }
 
   showImportDialog.value = false;
@@ -201,9 +199,15 @@ const handleBulkImport = async () => {
                   640x640 YOLOv8 and YOLOv11 models trained and converted to `.tflite` format for QCS6490 compatible
                   backends are currently supported!
                 </span>
-                <span v-else-if="useSettingsStore().general.supportedBackends?.includes('OPENVINO')">
-                  Import a single-file YOLOv8 or YOLO11 detection ONNX model (static FP32, batch 1, without embedded NMS).
-                  Enter its exact input width, height and class labels in model order.
+                <span
+                  v-else-if="
+                    useSettingsStore().general.supportedBackends?.some(
+                      (backend) => backend === 'OPENVINO' || backend === 'COREML'
+                    )
+                  "
+                >
+                  Import a single-file YOLOv8 or YOLO11 detection ONNX model (static FP32, batch 1, without embedded
+                  NMS). Enter its exact input width, height and class labels in model order.
                 </span>
                 <span v-else>
                   If you're seeing this, something broke; please file a ticket and tell us the details of your
@@ -224,7 +228,7 @@ const handleBulkImport = async () => {
                   <pv-text-field
                     v-model="importLabels"
                     label="Labels"
-                    placeholder="Comma separated labels, no spaces"
+                    placeholder="Comma-separated labels in model order"
                     type="text"
                     variant="underlined"
                   />
@@ -245,6 +249,7 @@ const handleBulkImport = async () => {
                     :icon="IconImport"
                     block
                     :disabled="
+                      importingModel ||
                       importModelFile === null ||
                       importLabels === null ||
                       importWidth === null ||
@@ -415,11 +420,8 @@ const handleBulkImport = async () => {
                 <a
                   ref="exportIndividualModel"
                   style="color: black; text-decoration: none; display: none"
-                  :href="`http://${address}/api/objectdetection/exportIndividual?modelPath=${showInfo.model.modelPath.replace(
-                    'file:',
-                    ''
-                  )}`"
-                  :download="`${showInfo.model.nickname}_${showInfo.model.family}_${showInfo.model.version}_${showInfo.model.resolutionWidth}x${showInfo.model.resolutionHeight}_${showInfo.model.labels.join('_')}.${showInfo.model.family.toLowerCase()}`"
+                  :href="`http://${address}/api/objectdetection/exportIndividual?modelPath=${encodeURIComponent(showInfo.model.modelPath)}`"
+                  download
                   target="_blank"
                 />
                 <div class="pt-5">

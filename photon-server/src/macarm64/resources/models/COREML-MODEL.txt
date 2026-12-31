@@ -1,0 +1,7 @@
+Bundled example: Ultralytics YOLOv8n COCO object detection, AGPL-3.0 (see AGPL-LICENSE.txt).
+Model authors: Ultralytics. Fixed 640x480 ONNX export: University of León Robotics.
+Weights: https://huggingface.co/unileon-robotics/YOLO8-ONNX/resolve/66e5888954d3454da709847e77b36df31f756aa9/yolov8n.onnx
+SHA-256: fa2c856b0effedce4f49fffd121f438247a64c8f633bf0e6d5e5960e869ccc5a
+Upstream model source: https://huggingface.co/Ultralytics/YOLOv8 ; https://github.com/ultralytics/ultralytics
+Export command and variants: https://huggingface.co/unileon-robotics/YOLO8-ONNX/blob/66e5888954d3454da709847e77b36df31f756aa9/README.md
+Demo only; not an FRC-specific trained model.

@@ -40,7 +40,7 @@ import org.photonvision.common.configuration.NeuralNetworkModelManager.Version;
 public class NeuralNetworkModelsSettings {
     /*
      * The properties of the model. This is used to determine which model to load.
-     * The only families currently supported are RKNN and Rubik (custom .tflite)
+     * The family identifies the runtime. Several runtimes can use the same model format.
      */
     @Json
     public record ModelProperties(

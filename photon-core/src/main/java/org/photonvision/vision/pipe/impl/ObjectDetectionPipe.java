@@ -18,9 +18,7 @@
 package org.photonvision.vision.pipe.impl;
 
 import java.util.List;
-import java.util.Optional;
 import org.opencv.core.Mat;
-import org.photonvision.common.configuration.NeuralNetworkModelManager;
 import org.photonvision.vision.objects.Model;
 import org.photonvision.vision.objects.NullModel;
 import org.photonvision.vision.objects.ObjectDetector;
@@ -32,12 +30,8 @@ public class ObjectDetectionPipe
                 CVMat,
                 List<NeuralNetworkPipeResult>,
                 ObjectDetectionPipe.ObjectDetectionPipeParams> {
-    private ObjectDetector detector;
-
-    public ObjectDetectionPipe() {
-        Optional<Model> defaultModel = NeuralNetworkModelManager.getInstance().getDefaultModel();
-        detector = defaultModel.map(Model::load).orElse(NullModel.getInstance());
-    }
+    // Compile only the selected model. Compiling a default here can load a second, unused session.
+    private ObjectDetector detector = NullModel.getInstance();
 
     @Override
     protected List<NeuralNetworkPipeResult> process(CVMat in) {
