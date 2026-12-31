@@ -165,7 +165,7 @@ public class ReflectivePipeline extends CVPipeline<CVPipelineResult, ReflectiveP
     }
 
     @Override
-    public void release() {
+    protected void releaseResources() {
         findContoursPipe.release();
         speckleRejectPipe.release();
         filterContoursPipe.release();
@@ -175,6 +175,5 @@ public class ReflectivePipeline extends CVPipeline<CVPipelineResult, ReflectiveP
         cornerDetectionPipe.release();
         solvePNPPipe.release();
         calculateFPSPipe.release();
-        super.release();
     }
 }

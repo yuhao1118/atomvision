@@ -94,10 +94,9 @@ public class DriverModePipeline
     }
 
     @Override
-    public void release() {
+    protected void releaseResources() {
         draw2dCrosshairPipe.release();
         calculateFPSPipe.release();
         resizeImagePipe.release();
-        super.release();
     }
 }

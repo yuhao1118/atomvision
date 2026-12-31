@@ -65,6 +65,7 @@ import org.photonvision.vision.calibration.CameraCalibrationCoefficients;
 import org.photonvision.vision.camera.CameraQuirk;
 import org.photonvision.vision.camera.PVCameraInfo;
 import org.photonvision.vision.objects.ObjectDetector;
+import org.photonvision.vision.objects.OpenVinoModel;
 import org.photonvision.vision.objects.RknnModel;
 import org.photonvision.vision.objects.TFLiteModel;
 import org.photonvision.vision.processes.VisionSourceManager;
@@ -758,6 +759,9 @@ public class RequestHandler {
             NeuralNetworkModelManager.Family family;
 
             switch (Platform.getCurrentPlatform()) {
+                case LINUX_64:
+                    family = NeuralNetworkModelManager.Family.OPENVINO;
+                    break;
                 case LINUX_QCS6490:
                     family = NeuralNetworkModelManager.Family.RUBIK;
                     break;
@@ -789,10 +793,12 @@ public class RequestHandler {
                 return;
             }
 
-            Path modelPath =
-                    Paths.get(
-                            ConfigProvider.getInstance().getModelsDirectory().toString(),
-                            modelFile.filename());
+            Path modelsDir = ConfigProvider.getInstance().getModelsDirectory().toPath().toAbsolutePath().normalize();
+            Path modelPath = modelsDir.resolve(modelFile.filename()).normalize();
+            if (!modelsDir.equals(modelPath.getParent())) {
+                ctx.status(400).result("Choose a model filename, not a path");
+                return;
+            }
 
             if (modelPath.toFile().exists()) {
                 ctx.status(400);
@@ -823,6 +829,7 @@ public class RequestHandler {
                                 case RUBIK ->
                                         new TFLiteModel(modelProperties, TFLiteSource.RUBIK).load();
                                 case RKNN -> new RknnModel(modelProperties).load();
+                                case OPENVINO -> new OpenVinoModel(modelProperties).load();
                             };
                 } catch (RuntimeException e) {
                     ctx.status(400);

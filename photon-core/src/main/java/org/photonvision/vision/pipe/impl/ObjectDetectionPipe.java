@@ -41,18 +41,26 @@ public class ObjectDetectionPipe
 
     @Override
     protected List<NeuralNetworkPipeResult> process(CVMat in) {
-        // Check if the model has changed
-        if (detector.getModel() != params.model()) {
-            detector.release();
-            detector = params.model().load();
-        }
-
+        var selectedDetector = selectDetector(params.model());
         Mat frame = in.getMat();
         if (frame.empty()) {
             return List.of();
         }
 
-        return detector.detect(in.getMat(), params.nms(), params.confidence());
+        return selectedDetector.detect(frame, params.nms(), params.confidence());
+    }
+
+    public Model selectedModel() {
+        return detector.getModel();
+    }
+
+    public ObjectDetector selectDetector(Model model) {
+        if (detector.getModel() != model) {
+            var replacement = model.load();
+            detector.release();
+            detector = replacement;
+        }
+        return detector;
     }
 
     @Override

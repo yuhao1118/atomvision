@@ -76,6 +76,11 @@ public class AprilTagPipeline extends CVPipeline<CVPipelineResult, AprilTagPipel
     }
 
     @Override
+    protected int maxInFlightFrames() {
+        return Boolean.getBoolean("photonvision.apriltag.async") ? 2 : 1;
+    }
+
+    @Override
     protected void setPipeParamsImpl() {
         // Sanitize thread count - not supported to have fewer than 1 threads.
         settings.threads = Math.max(1, settings.threads);
@@ -196,13 +201,12 @@ public class AprilTagPipeline extends CVPipeline<CVPipelineResult, AprilTagPipel
     }
 
     @Override
-    public void release() {
+    protected void releaseResources() {
         umichDetectionPipe.release();
         arucoDetectionPipe.release();
         umichPoseEstimatorPipe.release();
         arucoPoseEstimatorPipe.release();
         multiTagPNPPipe.release();
         calculateFPSPipe.release();
-        super.release();
     }
 }

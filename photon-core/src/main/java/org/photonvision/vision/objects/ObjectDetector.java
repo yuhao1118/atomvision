@@ -57,4 +57,17 @@ public interface ObjectDetector extends Releasable {
      *     an empty list if the detector is not initialized or if no objects are detected.
      */
     public List<NeuralNetworkPipeResult> detect(Mat in, double nmsThresh, double boxThresh);
+
+    interface DetectionRequest extends Releasable {
+        List<NeuralNetworkPipeResult> awaitResult();
+
+        @Override
+        default void release() {}
+    }
+
+    /** Synchronous implementations already have the result when submit returns. */
+    default DetectionRequest submit(Mat image, double nms, double confidence) {
+        var result = detect(image, nms, confidence);
+        return () -> result;
+    }
 }

@@ -20,6 +20,7 @@ package org.photonvision.vision.pipeline;
 import java.util.List;
 import java.util.Optional;
 import org.photonvision.common.configuration.NeuralNetworkModelManager;
+import org.photonvision.vision.camera.QuirkyCamera;
 import org.photonvision.vision.frame.Frame;
 import org.photonvision.vision.frame.FrameThresholdType;
 import org.photonvision.vision.objects.Model;
@@ -53,26 +54,21 @@ public class ObjectDetectionPipeline
         this.settings = settings;
     }
 
-    @Override
-    protected void setPipeParamsImpl() {
+    private Model selectedModel() {
         Optional<Model> selectedModel =
                 settings.model != null
                         ? NeuralNetworkModelManager.getInstance()
                                 .getModel(settings.model.modelPath())
                         : Optional.empty();
+        return selectedModel
+                .or(() -> NeuralNetworkModelManager.getInstance().getDefaultModel())
+                .orElseGet(NullModel::getInstance);
+    }
 
-        // If the desired model couldn't be found, log an error and try to use the default model
-        if (selectedModel.isEmpty()) {
-            selectedModel = NeuralNetworkModelManager.getInstance().getDefaultModel();
-        }
-
-        // If the model remains empty, use the NullModel
-        if (selectedModel.isEmpty()) {
-            selectedModel = Optional.of(NullModel.getInstance());
-        }
+    @Override
+    protected void setPipeParamsImpl() {
         objectDetectorPipe.setParams(
-                new ObjectDetectionPipeParams(
-                        settings.confidence, settings.nms, selectedModel.get()));
+                new ObjectDetectionPipeParams(settings.confidence, settings.nms, selectedModel()));
 
         DualOffsetValues dualOffsetValues =
                 new DualOffsetValues(
@@ -106,17 +102,58 @@ public class ObjectDetectionPipeline
 
     @Override
     protected CVPipelineResult process(Frame frame, ObjectDetectionPipelineSettings settings) {
-        long sumPipeNanosElapsed = 0;
+        var result = objectDetectorPipe.run(frame.colorImage);
+        return finishFrame(frame, result.output, objectDetectorPipe.getClassNames(), result.nanosElapsed);
+    }
 
-        CVPipeResult<List<NeuralNetworkPipeResult>> neuralNetworkResult =
-                objectDetectorPipe.run(frame.colorImage);
-        sumPipeNanosElapsed += neuralNetworkResult.nanosElapsed;
+    @Override
+    protected int maxInFlightFrames() {
+        return selectedModel().maxInFlightFrames();
+    }
 
-        var names = objectDetectorPipe.getClassNames();
+    @Override
+    protected FrameRequest<CVPipelineResult> startFrame(Frame frame, QuirkyCamera quirks) {
+        var model = selectedModel();
+        if (objectDetectorPipe.selectedModel() != model) discardPendingFrames();
+        var detector = objectDetectorPipe.selectDetector(model);
+        long submitStart = System.nanoTime();
+        var inference = detector.submit(frame.colorImage.getMat(), settings.nms, settings.confidence);
+        long submitNanos = System.nanoTime() - submitStart;
+        var names = detector.getClasses();
 
+        return new FrameRequest<>() {
+            private boolean delivered;
+
+            @Override
+            public CVPipelineResult awaitResult() {
+                long waitStart = System.nanoTime();
+                var detections = inference.awaitResult();
+                long processingNanos = submitNanos + System.nanoTime() - waitStart;
+
+                // Only the completion worker mutates and runs the existing post-processing pipes.
+                setPipeParams(frame.frameStaticProperties, settings, quirks);
+                var result = finishFrame(frame, detections, names, processingNanos);
+                result.setImageCaptureTimestampNanos(frame.timestampNanos);
+                delivered = true;
+                return result;
+            }
+
+            @Override
+            public void release() {
+                try {
+                    inference.release();
+                } finally {
+                    if (!delivered) frame.release();
+                }
+            }
+        };
+    }
+
+    private CVPipelineResult finishFrame(
+            Frame frame, List<NeuralNetworkPipeResult> detections, List<String> names, long sumPipeNanosElapsed) {
         frame.colorImage.getMat().copyTo(frame.processedImage.getMat());
 
-        var filterContoursResult = filterContoursPipe.run(neuralNetworkResult.output);
+        var filterContoursResult = filterContoursPipe.run(detections);
         sumPipeNanosElapsed += filterContoursResult.nanosElapsed;
 
         CVPipeResult<List<PotentialTarget>> sortContoursResult =
@@ -143,12 +180,11 @@ public class ObjectDetectionPipeline
     }
 
     @Override
-    public void release() {
+    protected void releaseResources() {
         calculateFPSPipe.release();
         objectDetectorPipe.release();
         sortContoursPipe.release();
         collect2dTargetsPipe.release();
         filterContoursPipe.release();
-        super.release();
     }
 }

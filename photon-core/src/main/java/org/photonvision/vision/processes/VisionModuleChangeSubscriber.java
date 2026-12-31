@@ -65,15 +65,15 @@ public class VisionModuleChangeSubscriber extends DataChangeSubscriber {
             logger.trace("Got PSC event - propName: " + wsEvent.propertyName);
             changeListLock.lock();
             try {
+                var manager = parentModule.pipelineManager;
+                var settings = manager.getPipelineSettings(manager.getRequestedIndex());
+                if (settings == null) settings = manager.getCurrentPipelineSettings();
                 getSettingChanges()
                         .add(
                                 new VisionModuleChange<T>(
                                         wsEvent.propertyName,
                                         wsEvent.data,
-                                        parentModule
-                                                .pipelineManager
-                                                .getCurrentPipeline()
-                                                .getSettings(),
+                                        settings,
                                         wsEvent.originContext));
             } finally {
                 changeListLock.unlock();
@@ -86,98 +86,106 @@ public class VisionModuleChangeSubscriber extends DataChangeSubscriber {
     }
 
     public void processSettingChanges() {
-        // special case for non-PipelineSetting changes
+        processSettingChanges(() -> {});
+    }
+
+    public void processSettingChanges(Runnable beforeChanges) {
+        List<VisionModuleChange<?>> changes;
         changeListLock.lock();
         try {
-            for (var change : settingChanges) {
-                var propName = change.getPropName();
-                var newPropValue = change.getNewPropValue();
-                var currentSettings = change.getCurrentSettings();
-                var originContext = change.getOriginContext();
-                if (newPropValue instanceof Long) {
-                    newPropValue = ((Long) newPropValue).intValue();
-                }
+            if (settingChanges.isEmpty()) return;
+            changes = settingChanges;
+            settingChanges = new ArrayList<>();
+        } finally {
+            changeListLock.unlock();
+        }
+        // Wait for outstanding results outside the event-list lock.
+        beforeChanges.run();
+        for (var change : changes) {
+            var propName = change.getPropName();
+            var newPropValue = change.getNewPropValue();
+            var currentSettings = change.getCurrentSettings();
+            var originContext = change.getOriginContext();
+            if (newPropValue instanceof Long) {
+                newPropValue = ((Long) newPropValue).intValue();
+            }
 
-                switch (propName) {
-                    case "pipelineName" -> newPipelineNickname((String) newPropValue);
-                    case "newPipelineInfo" ->
-                            newPipelineInfo((Pair<String, PipelineType>) newPropValue);
-                    case "deleteCurrPipeline" -> deleteCurrPipeline();
-                    case "changePipeline" -> changePipeline((Integer) newPropValue);
-                    case "startCalibration" -> startCalibration((Map<String, Object>) newPropValue);
-                    case "saveInputSnapshot" -> parentModule.saveInputSnapshot();
-                    case "saveOutputSnapshot" -> parentModule.saveOutputSnapshot();
-                    case "takeCalSnapshot" -> parentModule.takeCalibrationSnapshot();
-                    case "duplicatePipeline" -> duplicatePipeline((Integer) newPropValue);
-                    case "calibrationUploaded" -> {
-                        if (newPropValue instanceof CameraCalibrationCoefficients newCal) {
-                            parentModule.addCalibrationToConfig(newCal);
-                        } else {
-                            logger.warn("Received invalid calibration data");
-                        }
+            switch (propName) {
+                case "pipelineName" -> newPipelineNickname((String) newPropValue);
+                case "newPipelineInfo" ->
+                        newPipelineInfo((Pair<String, PipelineType>) newPropValue);
+                case "deleteCurrPipeline" -> deleteCurrPipeline();
+                case "changePipeline" -> changePipeline((Integer) newPropValue);
+                case "startCalibration" -> startCalibration((Map<String, Object>) newPropValue);
+                case "saveInputSnapshot" -> parentModule.saveInputSnapshot();
+                case "saveOutputSnapshot" -> parentModule.saveOutputSnapshot();
+                case "takeCalSnapshot" -> parentModule.takeCalibrationSnapshot();
+                case "duplicatePipeline" -> duplicatePipeline((Integer) newPropValue);
+                case "calibrationUploaded" -> {
+                    if (newPropValue instanceof CameraCalibrationCoefficients newCal) {
+                        parentModule.addCalibrationToConfig(newCal);
+                    } else {
+                        logger.warn("Received invalid calibration data");
                     }
-                    case "robotOffsetPoint" -> {
-                        if (currentSettings instanceof AdvancedPipelineSettings curAdvSettings) {
-                            robotOffsetPoint(curAdvSettings, (Integer) newPropValue);
-                        }
+                }
+                case "robotOffsetPoint" -> {
+                    if (currentSettings instanceof AdvancedPipelineSettings curAdvSettings) {
+                        robotOffsetPoint(curAdvSettings, (Integer) newPropValue);
                     }
-                    case "changePipelineType" -> {
-                        parentModule.changePipelineType((Integer) newPropValue);
-                        parentModule.saveAndBroadcastAll();
-                    }
-                    case "isDriverMode" -> parentModule.setDriverMode((Boolean) newPropValue);
-                    default -> {
-                        // special case for camera settables
-                        if (propName.startsWith("camera")) {
-                            var propMethodName = "set" + propName.replace("camera", "");
-                            var methods =
-                                    parentModule
-                                            .visionSource
-                                            .getSettables()
-                                            .getClass()
-                                            .getMethods();
-                            for (var method : methods) {
-                                if (method.getName().equalsIgnoreCase(propMethodName)) {
-                                    try {
-                                        method.invoke(
-                                                parentModule.visionSource.getSettables(),
-                                                newPropValue);
-                                    } catch (Exception e) {
-                                        logger.error(
-                                                "Failed to invoke camera settable method: "
-                                                        + method.getName(),
-                                                e);
-                                    }
+                }
+                case "changePipelineType" -> {
+                    parentModule.changePipelineType((Integer) newPropValue);
+                    parentModule.saveAndBroadcastAll();
+                }
+                case "isDriverMode" -> parentModule.setDriverMode((Boolean) newPropValue);
+                default -> {
+                    // special case for camera settables
+                    if (propName.startsWith("camera")) {
+                        var propMethodName = "set" + propName.replace("camera", "");
+                        var methods =
+                                parentModule
+                                        .visionSource
+                                        .getSettables()
+                                        .getClass()
+                                        .getMethods();
+                        for (var method : methods) {
+                            if (method.getName().equalsIgnoreCase(propMethodName)) {
+                                try {
+                                    method.invoke(
+                                            parentModule.visionSource.getSettables(),
+                                            newPropValue);
+                                } catch (Exception e) {
+                                    logger.error(
+                                            "Failed to invoke camera settable method: "
+                                                    + method.getName(),
+                                            e);
                                 }
                             }
                         }
-
-                        try {
-                            setProperty(currentSettings, propName, newPropValue);
-                            logger.trace("Set prop " + propName + " to value " + newPropValue);
-                        } catch (NoSuchFieldException | IllegalAccessException e) {
-                            logger.error(
-                                    "Could not set prop "
-                                            + propName
-                                            + " with value "
-                                            + newPropValue
-                                            + " on "
-                                            + currentSettings
-                                            + " | "
-                                            + e.getClass().getSimpleName(),
-                                    e);
-                        } catch (Exception e) {
-                            logger.error("Unknown exception when setting PSC prop!", e);
-                        }
-
-                        parentModule.saveAndBroadcastSelective(
-                                originContext, propName, newPropValue);
                     }
+
+                    try {
+                        setProperty(currentSettings, propName, newPropValue);
+                        logger.trace("Set prop " + propName + " to value " + newPropValue);
+                    } catch (NoSuchFieldException | IllegalAccessException e) {
+                        logger.error(
+                                "Could not set prop "
+                                        + propName
+                                        + " with value "
+                                        + newPropValue
+                                        + " on "
+                                        + currentSettings
+                                        + " | "
+                                        + e.getClass().getSimpleName(),
+                                e);
+                    } catch (Exception e) {
+                        logger.error("Unknown exception when setting PSC prop!", e);
+                    }
+
+                    parentModule.saveAndBroadcastSelective(
+                            originContext, propName, newPropValue);
                 }
             }
-            getSettingChanges().clear();
-        } finally {
-            changeListLock.unlock();
         }
     }
 

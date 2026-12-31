@@ -92,10 +92,9 @@ public class FocusPipeline extends CVPipeline<FocusPipelineResult, FocusPipeline
     }
 
     @Override
-    public void release() {
+    protected void releaseResources() {
         focusPipe.release();
         calculateFPSPipe.release();
         resizeImagePipe.release();
-        super.release();
     }
 }

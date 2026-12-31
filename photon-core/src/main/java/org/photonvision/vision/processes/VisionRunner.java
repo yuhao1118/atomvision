@@ -200,6 +200,7 @@ public class VisionRunner implements AutoCloseable {
                 try {
                     Thread.sleep(sleepTime);
                 } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                 }
             }
             return;
@@ -228,75 +229,83 @@ public class VisionRunner implements AutoCloseable {
                                 UIPhotonConfiguration.programStateToUi(
                                         ConfigProvider.getInstance().getConfig())));
 
-        while (!Thread.interrupted()) {
-            long start = System.currentTimeMillis();
-            changeSubscriber.processSettingChanges();
-            synchronized (runnableList) {
-                for (var runnable : runnableList) {
-                    try {
-                        runnable.run();
-                    } catch (Exception ex) {
-                        logger.error("Exception running runnable", ex);
+        CVPipeline<?, ?> active = null;
+        try {
+            while (!Thread.interrupted()) {
+                long start = System.currentTimeMillis();
+                var previous = active;
+                changeSubscriber.processSettingChanges(() -> {
+                    if (previous != null) previous.discardPendingFrames();
+                });
+
+                List<Runnable> actions;
+                synchronized (runnableList) {
+                    actions = List.copyOf(runnableList);
+                    runnableList.clear();
+                }
+                if (!actions.isEmpty()) {
+                    if (active != null) active.discardPendingFrames();
+                    for (var runnable : actions) {
+                        try {
+                            runnable.run();
+                        } catch (Exception ex) {
+                            logger.error("Exception running runnable", ex);
+                        }
                     }
                 }
-                runnableList.clear();
-            }
 
-            var pipeline = pipelineSupplier.get();
+                CVPipeline<?, ?> pipeline = pipelineSupplier.get();
+                if (active != null && active != pipeline) active.discardPendingFrames();
+                active = pipeline;
 
-            // Tell our camera implementation here what kind of pre-processing we need it to be
-            // doing (pipeline-dependent). I kinda hate how much leak this has...
-            // TODO would a callback object be a better fit?
-            configureFrameProviderForPipeline(frameSupplier, pipeline);
+                configureFrameProviderForPipeline(frameSupplier, pipeline);
+                var frame = frameSupplier.get();
 
-            // Grab the new camera frame
-            var frame = frameSupplier.get();
-
-            // Frame empty -- no point in trying to do anything more?
-            if (frame.processedImage.getMat().empty() && frame.colorImage.getMat().empty()) {
-                // give up without increasing loop count
-                // Still feed with blank frames just dont run any pipelines
-
-                frame.release();
-                pipelineResultConsumer.accept(new CVPipelineResult(0l, 0, 0, null, new Frame()));
-            } else if (pipeline == pipelineSupplier.get()) {
-                if (!enabledSupplier.get()) {
-                    // If we are skipping processing due to the camera being disabled, we still want
-                    // to send a result with the new frame and settings, just with a null pipeline
-                    // result
-                    pipelineResultConsumer.accept(
-                            new CVPipelineResult(0l, 0, 0, null, new Frame()));
+                boolean empty = frame.processedImage.getMat().empty() && frame.colorImage.getMat().empty();
+                boolean enabled = enabledSupplier.get();
+                boolean samePipeline = pipeline == pipelineSupplier.get();
+                if (empty || !enabled || !samePipeline) {
+                    pipeline.discardPendingFrames();
                     frame.release();
+                    if (empty || !enabled) {
+                        pipelineResultConsumer.accept(new CVPipelineResult(0l, 0, 0, null, new Frame()));
+                    }
                     continue;
                 }
 
-                // If the pipeline has changed while we are getting our frame we should scrap
-                // that frame it may result in incorrect frame settings like hsv values
-
-                // There's no guarantee the processing type change will occur this tick, so
-                // pipelines should check themselves
-
-                // If we have an FPS limit, check if it's 0, in which case we skip processing and
-                // just send a blank frame, otherwise we sleep until the next tick
                 waitUntilNextTick(start);
-                try {
-                    var pipelineResult = pipeline.run(frame, cameraQuirks);
-                    try {
-                        pipelineResultConsumer.accept(pipelineResult);
-                    } catch (Exception ex) {
-                        logger.error("Exception on loop " + loopCount, ex);
-                        pipelineResult.release();
-                    }
-                    HardwareManager.getInstance().clearError(cameraUniqueName + " Pipeline");
-                } catch (Exception ex) {
-                    logger.error("Pipeline exception on loop " + loopCount, ex);
+                if (Thread.currentThread().isInterrupted()) {
                     frame.release();
-                    HardwareManager.getInstance()
-                            .setError(cameraUniqueName + " Pipeline", PhotonStatus.PIPELINE_ERROR);
+                    break;
                 }
-                loopCount++;
+
+                long submittedLoop = loopCount++;
+                pipeline.submitFrame(frame, cameraQuirks,
+                        (result, error) -> publishResult(result, error, submittedLoop));
             }
+        } finally {
+            if (active != null) active.discardPendingFrames();
         }
+    }
+
+    private void publishResult(CVPipelineResult result, Throwable error, long submittedLoop) {
+        if (error != null) {
+            logger.error("Pipeline exception on loop " + submittedLoop, error);
+            HardwareManager.getInstance()
+                    .setError(cameraUniqueName + " Pipeline", PhotonStatus.PIPELINE_ERROR);
+            return;
+        }
+        if (!enabledSupplier.get()) {
+            result.release();
+            return;
+        }
+        try {
+            pipelineResultConsumer.accept(result);
+        } catch (Exception ex) {
+            logger.error("Exception on loop " + submittedLoop, ex);
+            result.release();
+        }
+        HardwareManager.getInstance().clearError(cameraUniqueName + " Pipeline");
     }
 
     @Override

@@ -40,6 +40,7 @@ import org.photonvision.common.logging.LogGroup;
 import org.photonvision.common.logging.Logger;
 import org.photonvision.tflite.TFLiteJNI.TFLiteSource;
 import org.photonvision.vision.objects.Model;
+import org.photonvision.vision.objects.OpenVinoModel;
 import org.photonvision.vision.objects.RknnModel;
 import org.photonvision.vision.objects.TFLiteModel;
 
@@ -190,6 +191,10 @@ public class NeuralNetworkModelManager {
                         Family.RUBIK,
                         Version.YOLOV11));
 
+        nnProps.addModelProperties(
+                new ModelProperties(
+                        modelsDirectory.toPath().toAbsolutePath().resolve("yolov8n-coco-openvino.onnx"),
+                        "COCO YOLOv8n (OpenVINO)", cocoLabels, 640, 480, Family.OPENVINO, Version.YOLOV8));
         return nnProps;
     }
 
@@ -200,6 +205,7 @@ public class NeuralNetworkModelManager {
      */
     private NeuralNetworkModelManager() {
         switch (Platform.getCurrentPlatform()) {
+            case LINUX_64 -> supportedBackends.add(Family.OPENVINO);
             case LINUX_QCS6490 -> supportedBackends.add(Family.RUBIK);
             case LINUX_RK3588_64 -> supportedBackends.add(Family.RKNN);
             default -> {
@@ -241,7 +247,8 @@ public class NeuralNetworkModelManager {
 
     public enum Family {
         RKNN(".rknn"),
-        RUBIK(".tflite");
+        RUBIK(".tflite"),
+        OPENVINO(".onnx");
 
         private final String fileExtension;
 
@@ -312,7 +319,8 @@ public class NeuralNetworkModelManager {
             return Optional.empty();
         }
 
-        return models.get(supportedBackends.get(0)).stream().findFirst();
+        var candidates = models.get(supportedBackends.get(0));
+        return candidates == null ? Optional.empty() : candidates.stream().findFirst();
     }
 
     // Do checking later on, when we create the model object
@@ -363,6 +371,7 @@ public class NeuralNetworkModelManager {
 
         try {
             switch (properties.family()) {
+                case OPENVINO -> models.get(properties.family()).add(new OpenVinoModel(properties));
                 case RKNN -> {
                     models.get(properties.family()).add(new RknnModel(properties));
                 }

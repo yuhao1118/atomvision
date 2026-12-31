@@ -201,6 +201,10 @@ const handleBulkImport = async () => {
                   640x640 YOLOv8 and YOLOv11 models trained and converted to `.tflite` format for QCS6490 compatible
                   backends are currently supported!
                 </span>
+                <span v-else-if="useSettingsStore().general.supportedBackends?.includes('OPENVINO')">
+                  Import a single-file YOLOv8 or YOLO11 detection ONNX model (static FP32, batch 1, without embedded NMS).
+                  Enter its exact input width, height and class labels in model order.
+                </span>
                 <span v-else>
                   If you're seeing this, something broke; please file a ticket and tell us the details of your
                   situation.</span
@@ -214,7 +218,7 @@ const handleBulkImport = async () => {
                         ? '.rknn'
                         : useSettingsStore().general.supportedBackends?.includes('RUBIK')
                           ? '.tflite'
-                          : ''
+                          : '.onnx'
                     "
                   />
                   <pv-text-field
