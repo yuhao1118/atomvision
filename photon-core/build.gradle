@@ -18,6 +18,24 @@ def nativeTasks = wpilibTools.createExtractionTasks {
 
 nativeTasks.addToSourceSetResources(sourceSets.main)
 
+// Apple's model compiler is available in the SDK. Keep the bridge independent of WPILib and OpenCV.
+if (wpilibNativeName == "macarm64") {
+    def source = file("src/macarm64/native/NativeCoreML.m")
+    def library = layout.buildDirectory.file("native/coreml/libphoton_coreml.dylib")
+    def jni = new File(System.getProperty("java.home"), "include")
+    def compileCoreML = tasks.register("compileCoreML", Exec) {
+        inputs.file(source)
+        outputs.file(library)
+        commandLine "xcrun", "clang", "-arch", "arm64", "-dynamiclib", "-O2", "-fobjc-arc",
+                "-mmacosx-version-min=15.0", "-install_name", "@rpath/libphoton_coreml.dylib",
+                "-I$jni", "-I$jni/darwin", "-framework", "CoreML", "-framework", "Foundation",
+                "-framework", "CoreVideo", source, "-o", library.get().asFile
+    }
+    processResources {
+        from(compileCoreML) { into "coreml/macarm64" }
+    }
+}
+
 // Use Microsoft's official Maven Central ONNX Runtime artifacts.
 repositories {
     mavenCentral {

@@ -27,6 +27,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -87,8 +89,8 @@ class CoreMLModelTest {
     }
 
     @Test
-    void requiresASingleExistingOnnxFile() throws IOException {
-        file = Files.createFile(directory.resolve("example.mlmodel"));
+    void requiresASingleExistingSupportedFile() throws IOException {
+        file = Files.createFile(directory.resolve("example.tflite"));
         assertThrows(
                 IllegalArgumentException.class,
                 () -> new CoreMLModel(properties(Version.YOLOV8, 640, 640, "x")));
@@ -98,11 +100,54 @@ class CoreMLModelTest {
                 () -> new CoreMLModel(properties(Version.YOLOV8, 640, 640, "x")));
     }
 
+    private Path archive(String... entries) throws IOException {
+        var zip = directory.resolve("example.mlpackage.zip");
+        try (var stream = new ZipOutputStream(Files.newOutputStream(zip))) {
+            for (var entry : entries) {
+                stream.putNextEntry(new ZipEntry(entry));
+                stream.write(42);
+                stream.closeEntry();
+            }
+        }
+        return zip;
+    }
+
+    @Test
+    void unpacksOneFinderPackageAndIgnoresFinderMetadata() throws IOException {
+        var zip =
+                archive(
+                        "__MACOSX/._example",
+                        "example.mlpackage/Manifest.json",
+                        "example.mlpackage/Data/com.apple.CoreML/model.mlmodel",
+                        "example.mlpackage/Data/com.apple.CoreML/weights/weight.bin");
+        var output = Files.createDirectory(directory.resolve("result.mlpackage"));
+        CoreMLPackage.unpack(zip, output);
+        assertTrue(Files.isRegularFile(output.resolve("Manifest.json")));
+        assertTrue(Files.isRegularFile(output.resolve("Data/com.apple.CoreML/model.mlmodel")));
+        assertTrue(Files.isRegularFile(output.resolve("Data/com.apple.CoreML/weights/weight.bin")));
+        assertTrue(Files.notExists(output.resolve("__MACOSX")));
+    }
+
+    @Test
+    void rejectsAmbiguousOrInvalidPackages() throws IOException {
+        var output = Files.createDirectory(directory.resolve("output"));
+        var zip = archive("Data/weights.bin");
+        assertThrows(IOException.class, () -> CoreMLPackage.unpack(zip, output));
+        archive("a.mlpackage/Manifest.json", "b.mlpackage/Manifest.json");
+        assertThrows(IOException.class, () -> CoreMLPackage.unpack(zip, output));
+        archive("Manifest.json", "Data/../../unexpected");
+        assertThrows(IOException.class, () -> CoreMLPackage.unpack(zip, output));
+        assertTrue(Files.notExists(directory.resolve("unexpected")));
+    }
+
     @Test
     void appleSiliconResolvesTheSharedOnnxSuffixToCoreML() {
         assumeTrue(Platform.isAppleSilicon());
         var registry = NeuralNetworkModelManager.getInstance();
         assertEquals(Family.COREML, registry.backendForFile("shared.onnx").orElseThrow());
+        assertEquals(Family.COREML, registry.backendForFile("classic.mlmodel").orElseThrow());
+        assertEquals(Family.COREML, registry.backendForFile("archive.mlpackage.zip").orElseThrow());
+        assertTrue(registry.backendForFile("archive.zip").isEmpty());
         assertTrue(registry.backendForFile("legacy.mlpackage").isEmpty());
         assertTrue(registry.backendForFile("detector.rknn").isEmpty());
     }

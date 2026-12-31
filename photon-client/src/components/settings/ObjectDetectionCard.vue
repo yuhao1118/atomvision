@@ -207,7 +207,11 @@ const handleBulkImport = async () => {
                   "
                 >
                   Import a single-file YOLOv8 or YOLO11 detection ONNX model (static FP32, batch 1, without embedded
-                  NMS). Enter its exact input width, height and class labels in model order.
+                  NMS).
+                  <span v-if="useSettingsStore().general.supportedBackends?.includes('COREML')">
+                    You can also upload an Apple .mlmodel or a compressed .mlpackage.zip with built-in NMS.
+                  </span>
+                  Enter the exact input width, height and class labels in model order.
                 </span>
                 <span v-else>
                   If you're seeing this, something broke; please file a ticket and tell us the details of your
@@ -222,7 +226,9 @@ const handleBulkImport = async () => {
                         ? '.rknn'
                         : useSettingsStore().general.supportedBackends?.includes('RUBIK')
                           ? '.tflite'
-                          : '.onnx'
+                          : useSettingsStore().general.supportedBackends?.includes('COREML')
+                            ? '.onnx,.mlmodel,.mlpackage.zip'
+                            : '.onnx'
                     "
                   />
                   <pv-text-field

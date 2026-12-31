@@ -15,16 +15,21 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.Scalar;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.photonvision.common.LoadJNI;
 import org.photonvision.common.configuration.ConfigProvider;
 import org.photonvision.common.configuration.NeuralNetworkModelManager;
 import org.photonvision.common.configuration.NeuralNetworkModelManager.Family;
+import org.photonvision.common.configuration.NeuralNetworkModelManager.Version;
+import org.photonvision.common.configuration.NeuralNetworkModelsSettings.ModelProperties;
 import org.photonvision.common.hardware.Platform;
 import org.photonvision.vision.camera.QuirkyCamera;
 import org.photonvision.vision.frame.Frame;
@@ -97,6 +102,52 @@ public final class VerifyCoreML {
         done.get(60, TimeUnit.SECONDS);
     }
 
+    private static void verifyNativeModels() {
+        // This 32x32 test network scores red and blue channel means and emits one known box.
+        // Use non-square frames to exercise padding, coordinate conversion and channel order.
+        var red = new Mat(32, 64, CvType.CV_8UC3, new Scalar(0, 0, 255));
+        var blue = new Mat(32, 64, CvType.CV_8UC3, new Scalar(255, 0, 0));
+        try {
+            for (var name : List.of("colors.mlmodel", "colors.mlpackage.zip")) {
+                var props =
+                        new ModelProperties(
+                                Path.of(name).toAbsolutePath(),
+                                "Colors",
+                                List.of("red", "blue"),
+                                32,
+                                32,
+                                Family.COREML,
+                                Version.YOLOV8);
+                try (var detector = NeuralNetworkModelManager.createModel(props).load();
+                        var r = detector.submit(red, 0.45, 0.5);
+                        var b = detector.submit(blue, 0.45, 0.5)) {
+                    var first = b.awaitResult().getFirst();
+                    var second = r.awaitResult().getFirst();
+                    require(
+                            first.classIdx() == 1 && second.classIdx() == 0,
+                            "Wrong BGR channels or frame association");
+                    var box = first.bbox();
+                    require(
+                            box.center.x == 32
+                                    && box.center.y == 16
+                                    && box.size.width == 32
+                                    && box.size.height == 16,
+                            "Unexpected native box");
+                    require(
+                            detector.detect(red, 0.45, 0.95).isEmpty(),
+                            "Confidence threshold ignored");
+                    System.out.println(
+                            "PASS "
+                                    + name
+                                    + " channel order, deferred frames, box geometry and threshold");
+                }
+            }
+        } finally {
+            red.release();
+            blue.release();
+        }
+    }
+
     private static void benchmark(Model model, Mat image) {
         long[] times = new long[100];
         try (var detector = model.load()) {
@@ -133,6 +184,7 @@ public final class VerifyCoreML {
             if (Boolean.getBoolean("benchmark")) {
                 benchmark(model, image);
             } else {
+                if (!Boolean.getBoolean("photonvision.coreml.cpuReference")) verifyNativeModels();
                 var settings = new ObjectDetectionPipelineSettings();
                 settings.confidence = 0.25;
                 try (var pipe = new ObjectDetectionPipeline(settings)) {

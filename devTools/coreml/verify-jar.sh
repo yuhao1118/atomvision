@@ -17,6 +17,18 @@ else
 fi
 cd "$work"
 mkdir home
+cp "$here/colors.mlmodel" .
+python3 - <<'PY'
+import json, zipfile
+model_id = "D484D98A-7A12-446C-BD55-9C97C0A9997B"
+entry = {"author": "com.apple.CoreML", "name": "model.mlmodel",
+         "description": "CoreML Model Specification", "path": "com.apple.CoreML/model.mlmodel"}
+manifest = {"fileFormatVersion": "1.0.0", "itemInfoEntries": {model_id: entry},
+            "rootModelIdentifier": model_id}
+with zipfile.ZipFile("colors.mlpackage.zip", "w") as archive:
+    archive.writestr("colors.mlpackage/Manifest.json", json.dumps(manifest))
+    archive.write("colors.mlmodel", "colors.mlpackage/Data/" + entry["path"])
+PY
 javac -proc:none -cp photonvision.jar -d . "$here/VerifyCoreML.java"
 java_args=(--enable-native-access=ALL-UNNAMED "-Duser.home=$PWD/home" -Djava.awt.headless=true -cp photonvision.jar:.)
 run_check() {

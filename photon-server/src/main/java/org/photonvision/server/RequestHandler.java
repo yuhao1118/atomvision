@@ -711,12 +711,13 @@ public class RequestHandler {
                 return;
             }
             var family = backend.get();
+            String extension = family.extensionFor(filename).orElseThrow();
             var config = ConfigProvider.getInstance();
             Path modelsDir = config.getModelsDirectory().toPath().toAbsolutePath().normalize();
             Path modelPath = modelsDir.resolve(filename).normalize();
             if (!modelsDir.equals(modelPath.getParent())
                     || !modelPath.getFileName().toString().equals(filename)
-                    || filename.length() <= family.extension().length()) {
+                    || filename.length() <= extension.length()) {
                 ctx.status(400).result("Choose a valid model filename.");
                 return;
             }
@@ -725,8 +726,7 @@ public class RequestHandler {
                 return;
             }
 
-            String nickname =
-                    filename.substring(0, filename.length() - family.extension().length());
+            String nickname = filename.substring(0, filename.length() - extension.length());
             var labels = new ArrayList<String>();
             String rawLabels = ctx.formParam("labels");
             if (rawLabels != null) {
@@ -754,7 +754,7 @@ public class RequestHandler {
 
             // Verify a complete file before publishing it to the models directory. Use the
             // original suffix so each runtime can load it, including single-file ONNX models.
-            var staged = Files.createTempFile(modelsDir.getParent(), "model-", family.extension());
+            var staged = Files.createTempFile(modelsDir.getParent(), "model-", extension);
             try {
                 try (var stream = modelFile.content()) {
                     Files.copy(stream, staged, StandardCopyOption.REPLACE_EXISTING);

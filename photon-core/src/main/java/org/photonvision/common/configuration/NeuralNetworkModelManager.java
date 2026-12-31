@@ -273,16 +273,21 @@ public class NeuralNetworkModelManager {
         RKNN(".rknn"),
         RUBIK(".tflite"),
         OPENVINO(".onnx"),
-        COREML(".onnx");
+        COREML(".onnx", ".mlmodel", ".mlpackage.zip");
 
-        private final String fileExtension;
+        private final List<String> extensions;
 
-        private Family(String fileExtension) {
-            this.fileExtension = fileExtension;
+        Family(String... extensions) {
+            this.extensions = List.of(extensions);
         }
 
+        /** Primary suffix used by the legacy RKNN filename migration. */
         public String extension() {
-            return fileExtension;
+            return extensions.getFirst();
+        }
+
+        public Optional<String> extensionFor(String filename) {
+            return extensions.stream().filter(filename::endsWith).findFirst();
         }
     }
 
@@ -311,7 +316,7 @@ public class NeuralNetworkModelManager {
     /** Resolve the model format on this device. Multiple backends can accept the same ONNX file. */
     public Optional<Family> backendForFile(String filename) {
         return supportedBackends.stream()
-                .filter(family -> filename.endsWith(family.extension()))
+                .filter(family -> family.extensionFor(filename).isPresent())
                 .findFirst();
     }
 

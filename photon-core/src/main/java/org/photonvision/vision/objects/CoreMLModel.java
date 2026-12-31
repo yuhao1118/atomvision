@@ -23,13 +23,14 @@ import org.photonvision.common.configuration.NeuralNetworkModelManager.Family;
 import org.photonvision.common.configuration.NeuralNetworkModelManager.Version;
 import org.photonvision.common.configuration.NeuralNetworkModelsSettings.ModelProperties;
 
-/** An ONNX YOLO detection model executed by ONNX Runtime's Apple CoreML provider. */
+/** A YOLO detector exported to ONNX or directly to Apple Core ML. */
 public record CoreMLModel(ModelProperties properties) implements Model {
     public CoreMLModel {
         if (properties.family() != Family.COREML
-                || !properties.modelPath().toString().endsWith(Family.COREML.extension())
+                || Family.COREML.extensionFor(properties.modelPath().toString()).isEmpty()
                 || !Files.isRegularFile(properties.modelPath())) {
-            throw new IllegalArgumentException("Choose a single ONNX file for Core ML");
+            throw new IllegalArgumentException(
+                    "Choose a single ONNX, .mlmodel or .mlpackage.zip file");
         }
         if (properties.resolutionWidth() <= 0
                 || properties.resolutionHeight() <= 0
@@ -65,7 +66,8 @@ public record CoreMLModel(ModelProperties properties) implements Model {
         try {
             return new CoreMLObjectDetector(this);
         } catch (LinkageError e) {
-            throw new IllegalStateException("This package cannot load ONNX Runtime for Core ML", e);
+            throw new IllegalStateException(
+                    "This package cannot load the selected Core ML runtime", e);
         }
     }
 
