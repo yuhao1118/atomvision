@@ -238,8 +238,7 @@ public class Main implements Callable<Integer> {
             logger.info("Overrode platform to: " + platform);
         }
 
-        // We don't want to trigger an exit in test mode or smoke test. This is
-        // specifically for MacOS.
+        // Test modes are also available on unsupported hosts with compatible WPILib natives.
         if (!(Platform.isSupported() || smoketest || testMode)) {
             logger.error("This platform is unsupported!");
             return 1;

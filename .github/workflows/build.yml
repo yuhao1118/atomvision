@@ -376,22 +376,23 @@ jobs:
           name: photon-targeting_jar-${{ matrix.artifact-name }}
           path: photon-targeting/build/libs
 
-  # TODO: bring back mac
-  # build-package-macos:
-  #   needs: [build-offline-docs]
-  #
-  #   strategy:
-  #     fail-fast: false
-  #     matrix:
-  #       include:
-  #         - os: macos-latest
-  #           artifact-name: macOSArm
-  #           arch-override: macarm64
-  #
-  #   runs-on: ${{ matrix.os }}
-  #   name: "Build fat JAR - ${{ matrix.artifact-name }}"
-  #
-  #   steps: *build-package-steps
+  build-package-macos:
+    needs: [build-offline-docs]
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            artifact-name: macOSArm
+            arch-override: macarm64
+
+    runs-on: ${{ matrix.os }}
+    name: "Build fat JAR - ${{ matrix.artifact-name }}"
+
+    steps: *build-package-steps
 
   build-package-windows:
     needs: [build-offline-docs]
@@ -412,8 +413,7 @@ jobs:
   run-smoketest-native:
     needs:
       - build-package-linux
-      # TODO: bring back mac
-      # - build-package-macos
+      - build-package-macos
       - build-package-windows
 
     strategy:
@@ -425,9 +425,8 @@ jobs:
             extraOpts: -Djdk.lang.Process.launchMechanism=vfork
           - os: windows-latest
             artifact-name: photonvision-*-winx86-64.jar
-          # TODO: bring back mac
-          # - os: macos-latest
-          #   artifact-name: photonvision-*-macarm64.jar
+          - os: macos-26
+            artifact-name: photonvision-*-macarm64.jar
           - os: ubuntu-26.04-arm
             artifact-name: photonvision-*-linuxarm64.jar
 
@@ -644,8 +643,7 @@ jobs:
       - build-image
       - combine
       - build-package-linux
-      # TODO: bring back mac
-      # - build-package-macos
+      - build-package-macos
       - build-package-windows
       - run-smoketest-native
     if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && github.repository == 'PhotonVision/photonvision'

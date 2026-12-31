@@ -70,9 +70,10 @@ public enum Platform {
             OSType.LINUX,
             true), // ODROID C2, N2
 
+    MACOS("macOS", Platform::getUnknownModel, false, OSType.MACOS, isAppleSilicon()),
+
     // Completely unsupported
     WINDOWS_32("Windows x86", Platform::getUnknownModel, false, OSType.WINDOWS, false),
-    MACOS("Mac OS", Platform::getUnknownModel, false, OSType.MACOS, false),
     LINUX_ARM32(
             "Linux ARM32",
             Platform::getUnknownModel,
@@ -163,6 +164,8 @@ public enum Platform {
                 return "linuxx86-64";
             case "/windows/x86-64/":
                 return "winx86-64";
+            case "/osx/universal/":
+                return isAppleSilicon() ? "macarm64" : "";
             case "/linux/arm64/":
                 return "linuxarm64";
             default:
@@ -181,6 +184,13 @@ public enum Platform {
     public static boolean isAthena() {
         File runRobotFile = new File("/usr/local/frc/bin/frcRunRobot.sh");
         return runRobotFile.exists();
+    }
+
+    /** The macarm64 distribution requires a native ARM64 JVM, including on Rosetta-capable hosts. */
+    public static boolean isAppleSilicon() {
+        String arch = System.getProperty("os.arch");
+        return System.getProperty("os.name").startsWith("Mac")
+                && ("aarch64".equals(arch) || "arm64".equals(arch));
     }
 
     public static boolean isWindows() {
@@ -228,7 +238,6 @@ public enum Platform {
         }
 
         if (OS_NAME.startsWith("Mac")) {
-            // TODO - once we have real support, this might have to be more granular
             return MACOS;
         }
 
