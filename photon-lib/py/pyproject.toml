@@ -29,7 +29,7 @@ Homepage = "https://photonvision.org"
 
 [tool.hatch.version]
 source = "vcs"
-tag-pattern = '^v(?P<version>.*)$'
+tag-pattern = '^v(?P<version>.*?)(?:-atom\.1)?$'
 
 [tool.hatch.version.raw-options]
 search_parent_directories = true

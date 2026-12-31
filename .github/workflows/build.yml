@@ -705,7 +705,7 @@ jobs:
         if: github.repository == 'PhotonVision/photonvision' && startsWith(github.ref, 'refs/tags/v')
 
   release-desktop:
-    if: github.repository == 'yuhao1118/photonvision' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.repository == 'yuhao1118/atomvision' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [run-smoketest-native]
     runs-on: ubuntu-26.04
     permissions:
