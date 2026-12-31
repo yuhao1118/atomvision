@@ -17,6 +17,10 @@ else
 fi
 cd "$work"
 mkdir home
+java --enable-native-access=ALL-UNNAMED "-Duser.home=$PWD/home" -jar photonvision.jar --smoketest >smoke.log 2>&1 || {
+    tail -60 smoke.log >&2
+    exit 1
+}
 case "$(uname -s)/$(uname -m)" in
     Darwin/arm64)
         if [[ -n "${OPENVINO_DEVICE:-}" ]]; then
@@ -37,10 +41,14 @@ run_check() {
         tail -80 "$name.log" >&2
         return 1
     fi
-    grep -E '^PASS|^Detector only|GetCapability.*partitions supported|ONNX Runtime (Core ML EP|OpenVINO EP|CPU reference)' "$name.log"
+    grep -E '^PASS|^ORT device|ONNX Runtime (Core ML EP|OpenVINO EP|CPU)' "$name.log"
 }
 device="${OPENVINO_DEVICE:-AUTO}"
 run_check provider "-Dphotonvision.onnx.profile=$PWD/profile" "-Dphotonvision.openvino.device=$device"
+if [[ "$ep" == OpenVINOExecutionProvider && "$device" == AUTO ]] && grep -qx 'No compatible Intel device' provider.log; then
+    grep -q 'ONNX Runtime CPU EP (AUTO' provider.log
+    ep=CPUExecutionProvider
+fi
 python3 - "$ep" "$device" profile_*.json <<'PY'
 import collections, json, sys
 counts = collections.Counter()
@@ -59,11 +67,3 @@ if expected == "OpenVINOExecutionProvider" and device in ("NPU", "GPU"):
         sys.exit(f"Could not confirm exclusive OpenVINO {device} selection")
 PY
 run_check cpu-reference -Dphotonvision.onnx.cpuReference=true -Dphotonvision.onnx.async=false
-if [[ "$ep" == CoreMLExecutionProvider && "${SHOW_COMPUTE_PLAN:-0}" == 1 ]]; then
-    xcrun clang -fmodules -fobjc-arc -O2 -mmacosx-version-min=15.0 -framework CoreML -framework Foundation "$here/ComputePlan.m" -o plan
-    find . -name '*.mlmodelc' -type d -prune -exec ./plan {} +
-fi
-if [[ "${BENCHMARK:-0}" == 1 ]]; then
-    run_check provider-timed -Dbenchmark=true "-Dphotonvision.openvino.device=$device"
-    run_check cpu-timed -Dbenchmark=true -Dphotonvision.onnx.cpuReference=true
-fi

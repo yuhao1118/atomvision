@@ -20,13 +20,11 @@ package org.photonvision.vision.objects;
 import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtEpDevice;
 import ai.onnxruntime.OrtException;
-import ai.onnxruntime.OrtLoggingLevel;
 import ai.onnxruntime.OrtProvider;
 import ai.onnxruntime.OrtSession;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,12 +45,7 @@ final class OnnxProvider {
             OrtEnvironment environment, OrtSession.SessionOptions options, String profile)
             throws OrtException, IOException {
         options.setIntraOpNumThreads(2);
-        if (!profile.isBlank()) {
-            Files.createDirectories(Path.of(profile).toAbsolutePath().getParent());
-            options.setSessionLogLevel(OrtLoggingLevel.ORT_LOGGING_LEVEL_VERBOSE);
-            options.setSessionLogVerbosityLevel(1);
-            options.enableProfiling(profile);
-        }
+        if (!profile.isBlank()) options.enableProfiling(profile);
         if (Boolean.getBoolean("photonvision.onnx.cpuReference")) {
             if (System.getProperty("photonvision.openvino.device") != null) {
                 throw new IllegalArgumentException(
@@ -74,23 +67,15 @@ final class OnnxProvider {
             throw new IllegalArgumentException(
                     "Invalid Core ML configuration: " + format + ", " + units);
         }
-        var provider = new HashMap<String, String>();
-        provider.put("ModelFormat", format);
-        provider.put("MLComputeUnits", units);
-        provider.put("RequireStaticInputShapes", "1");
-        if (!profile.isBlank()) {
-            // The NeuralNetwork format needs a separate MLComputePlan inspection. Never reuse
-            // ORT's path-based cache across uploads with the same filename or I/O signature.
-            var prefix = Path.of(profile).toAbsolutePath();
-            var directory =
-                    Files.createTempDirectory(
-                            prefix.getParent(), prefix.getFileName() + "-models-");
-            provider.put("ModelCacheDirectory", directory.toString());
-            provider.put("ProfileComputePlan", "1");
-            logger.info("Core ML models for compute plan inspection: " + directory);
-        }
         options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT);
-        options.addCoreML(provider);
+        options.addCoreML(
+                Map.of(
+                        "ModelFormat",
+                        format,
+                        "MLComputeUnits",
+                        units,
+                        "RequireStaticInputShapes",
+                        "1"));
         return "ONNX Runtime Core ML EP (" + format + ", " + units + ", CPU fallback available)";
     }
 
@@ -109,11 +94,26 @@ final class OnnxProvider {
                     "openvino_ep", Path.of(directory, PLUGIN).toString());
             registered = true;
         }
+        var allDevices = environment.getEpDevices();
         var devices =
-                environment.getEpDevices().stream()
+                allDevices.stream()
                         .filter(device -> device.getEpName().equals("OpenVINOExecutionProvider"))
                         .toList();
         String request = System.getProperty("photonvision.openvino.device", "AUTO");
+        if (devices.isEmpty()) {
+            // Intel's plugin matches the hardware vendor even for CPU. Check actual EP
+            // devices first so a discrete Intel accelerator on an AMD host still wins.
+            var cpu =
+                    allDevices.stream()
+                            .filter(device -> device.getEpName().equals("CPUExecutionProvider"))
+                            .map(OrtEpDevice::getDevice)
+                            .findFirst()
+                            .orElseThrow(() -> new IOException("ORT did not report a CPU device"));
+            logger.warn("No OpenVINO devices. ORT host CPU: " + cpu);
+            if (allowOrtCpu(request, cpu.getVendorId())) {
+                return "ONNX Runtime CPU EP (AUTO, no OpenVINO devices on " + cpu.getVendor() + ")";
+            }
+        }
         var names = devices.stream().map(OnnxProvider::name).toList();
         var selected = devices.get(selectDevice(request, names));
         options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT);
@@ -124,6 +124,11 @@ final class OnnxProvider {
         }
         options.addExecutionProvider(List.of(selected), Map.of());
         return "ONNX Runtime OpenVINO EP (" + name(selected) + ", available " + names + ")";
+    }
+
+    // Called only after successful plugin registration with no matching OpenVINO devices.
+    static boolean allowOrtCpu(String request, int vendorId) {
+        return request.equals("AUTO") && vendorId > 0 && vendorId != 0x8086;
     }
 
     private static String name(OrtEpDevice device) {

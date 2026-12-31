@@ -18,6 +18,7 @@
 package org.photonvision.vision.objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -157,6 +158,16 @@ class OnnxModelTest {
         settings.relocateOnnxModels(local);
         assertEquals(1, settings.getModels().length);
         assertEquals("Keep this name", settings.getModel(copied).nickname());
+    }
+
+    @Test
+    void emptyOpenVinoListOnlyAllowsAutoOnKnownNonIntelHosts() {
+        assertTrue(OnnxProvider.allowOrtCpu("AUTO", 0x1022));
+        assertFalse(OnnxProvider.allowOrtCpu("AUTO", 0x8086));
+        assertFalse(OnnxProvider.allowOrtCpu("AUTO", 0));
+        for (String request : List.of("NPU", "GPU", "CPU", "unknown")) {
+            assertFalse(OnnxProvider.allowOrtCpu(request, 0x1022));
+        }
     }
 
     @Test

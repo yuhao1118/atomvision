@@ -22,7 +22,7 @@ Existing ONNX entries marked `COREML` or `OPENVINO` are read as `ONNX`. When you
 
 **Linux x86-64** uses Intel's [OpenVINO EP plugin](https://www.nuget.org/packages/Intel.ML.OnnxRuntime.EP.OpenVINO/1.9.0) through the Java plugin API. The JAR contains the plugin, OpenVINO runtime and device libraries. NPU and GPU use requires compatible hardware, its [system driver](https://docs.openvino.ai/2026/get-started/install-openvino/configurations/configurations-intel-npu.html) and access to the device. For example, check access to `/dev/accel/accel0` on Intel NPU systems.
 
-By default PhotonVision selects the first device reported by the plugin in priority order NPU, GPU, CPU. Selection happens before model compilation. Check the server log for the device and the list of detected devices. An explicit request for a missing device fails. GPU and NPU selection disables ORT CPU fallback. If a model cannot compile for that device, choose another device or export a compatible graph. Confirm NPU use on the target machine with the verification command below and device telemetry. A provider name alone does not identify the device.
+By default PhotonVision selects the first OpenVINO device in priority order NPU, GPU, CPU. Intel’s plugin filters by hardware vendor, including for CPU. On a recognized non-Intel host with no compatible devices, AUTO uses the built-in ONNX Runtime CPU provider. Registration errors and an empty device list on Intel still fail. Selection happens before model compilation. Check the server log for the device and the list of detected devices. An explicit request for a missing device fails. GPU and NPU selection disables ORT CPU fallback. If a model cannot compile for that device, choose another device or export a compatible graph. Confirm NPU use on the target machine with the verification command below and device telemetry. A provider name alone does not identify the device.
 
 ```sh
 "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED \
@@ -38,7 +38,7 @@ Place JVM options before `-jar`.
 | `-Dphotonvision.coreml.modelFormat=NeuralNetwork` | Mac graph conversion. Also accepts `MLProgram` |
 | `-Dphotonvision.onnx.cpuReference=true` | Use the two-thread ORT CPU reference. Omit device overrides |
 | `-Dphotonvision.onnx.async=false` | Run synchronously. By default capture overlaps an ordered worker with at most two frames in flight |
-| `-Dphotonvision.onnx.profile=/absolute/path/ort` | Verbose logging and an ORT execution profile on session close. On Mac this also creates a temporary compiled model directory per session. Remove these diagnostic files after inspection |
+| `-Dphotonvision.onnx.profile=/absolute/path/ort` | Write ORT provider execution events on session close |
 
 ## Build and verify
 
@@ -58,6 +58,6 @@ devTools/onnx/verify-jar.sh photon-server/build/libs/*-linuxx86-64.jar
 OPENVINO_DEVICE=NPU devTools/onnx/verify-jar.sh photon-server/build/libs/*-linuxx86-64.jar
 ```
 
-Pass a single JAR if the output directory contains several revisions. The verification script requires Python 3 for reading JSON. It exercises the packaged server classes on the [2026 field photo](../../test-resources/testimages/2026/BlueOutpostFuelSpread.jpg), a blank frame and the photo again. It checks detection, frame metadata, the asynchronous callback, provider execution events and a synchronous CPU reference. Use `BENCHMARK=1` to time 100 detector calls after 15 warmups. Add `SHOW_COMPUTE_PLAN=1` on Mac for preferred devices in the compiled Core ML plan. A plan does not measure utilization.
+Pass a single JAR if the output directory contains several revisions. The verification script requires Python 3 for reading JSON. It exercises the packaged server classes on the [2026 field photo](../../test-resources/testimages/2026/BlueOutpostFuelSpread.jpg), a blank frame and the photo again. It checks detection, frame metadata, the asynchronous callback, provider execution events and a synchronous CPU reference. It runs the stock `--smoketest` first. On Linux the log identifies the ORT hardware devices. The profile must show OpenVINO execution when a compatible device is present. On non-Intel hosts without a compatible device the test requires real ORT CPU inference. An explicit device request always requires OpenVINO.
 
 The [core build](../../photon-core/build.gradle) resolves ORT Java from Maven Central. On Linux x86-64 it also verifies the SHA-256 of Intel's official NuGet archive and feeds its shared libraries into PhotonVision's standard native packaging, extraction and integrity checks. No local OpenVINO SDK, .NET installation, Python inference runtime, custom JNI build or previous PhotonVision JAR is required. When updating the plugin, update the version and archive checksum together and rerun the packaged checks.

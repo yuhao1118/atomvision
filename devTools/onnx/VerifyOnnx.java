@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import java.util.Arrays;
+import ai.onnxruntime.OrtEnvironment;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.opencv.core.CvType;
@@ -30,7 +30,6 @@ import org.photonvision.vision.camera.QuirkyCamera;
 import org.photonvision.vision.frame.Frame;
 import org.photonvision.vision.frame.FrameStaticProperties;
 import org.photonvision.vision.frame.FrameThresholdType;
-import org.photonvision.vision.objects.Model;
 import org.photonvision.vision.opencv.CVMat;
 import org.photonvision.vision.pipeline.ObjectDetectionPipeline;
 import org.photonvision.vision.pipeline.ObjectDetectionPipelineSettings;
@@ -96,22 +95,6 @@ public final class VerifyOnnx {
         done.get(60, TimeUnit.SECONDS);
     }
 
-    private static void benchmark(Model model, Mat image) {
-        long[] times = new long[100];
-        try (var detector = model.load()) {
-            for (int i = -15; i < times.length; i++) {
-                long start = System.nanoTime();
-                var results = detector.detect(image, 0.45, 0.25);
-                if (i >= 0) times[i] = System.nanoTime() - start;
-                require(!results.isEmpty(), "Lost detections during warm runs");
-            }
-        }
-        Arrays.sort(times);
-        System.out.printf(
-                "Detector only, %d frames, median %.3f ms, p95 %.3f ms%n",
-                times.length, (times[49] + times[50]) / 2e6, times[94] / 1e6);
-    }
-
     private static void verify(String[] args) throws Exception {
         require(
                 Platform.isAppleSilicon() || Platform.getCurrentPlatform() == Platform.LINUX_64,
@@ -128,18 +111,33 @@ public final class VerifyOnnx {
         var blank = Mat.zeros(480, 640, CvType.CV_8UC3);
         try {
             require(!image.empty(), "Missing test image");
-            if (Boolean.getBoolean("benchmark")) {
-                benchmark(model, image);
-            } else {
-                var settings = new ObjectDetectionPipelineSettings();
-                settings.confidence = 0.25;
-                try (var pipe = new ObjectDetectionPipeline(settings)) {
-                    verifyFrame(pipe, image, 1, args[1]);
-                    verifyFrame(pipe, blank, 2, null);
-                    verifyFrame(pipe, image, 3, args[1]);
+            var settings = new ObjectDetectionPipelineSettings();
+            settings.confidence = 0.25;
+            try (var pipe = new ObjectDetectionPipeline(settings)) {
+                verifyFrame(pipe, image, 1, args[1]);
+                verifyFrame(pipe, blank, 2, null);
+                verifyFrame(pipe, image, 3, args[1]);
+            }
+            if (Platform.getCurrentPlatform() == Platform.LINUX_64
+                    && !Boolean.getBoolean("photonvision.onnx.cpuReference")) {
+                var devices = OrtEnvironment.getEnvironment().getEpDevices();
+                for (var device : devices) {
+                    System.out.println(
+                            "ORT device " + device.getEpName() + " " + device.getDevice());
                 }
-                System.out.println(
-                        "PASS blank frame, capture metadata, callback thread and buffer reuse");
+                if (devices.stream()
+                        .noneMatch(d -> d.getEpName().equals("OpenVINOExecutionProvider"))) {
+                    var cpu =
+                            devices.stream()
+                                    .filter(d -> d.getEpName().equals("CPUExecutionProvider"))
+                                    .findFirst()
+                                    .orElseThrow()
+                                    .getDevice();
+                    require(
+                            cpu.getVendorId() > 0 && cpu.getVendorId() != 0x8086,
+                            "OpenVINO CPU missing on Intel or unknown host");
+                    System.out.println("No compatible Intel device");
+                }
             }
         } finally {
             image.release();
