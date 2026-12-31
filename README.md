@@ -8,7 +8,7 @@ Atom Vision is a fork of [PhotonVision](https://github.com/PhotonVision/photonvi
 
 ## Run Atom Vision
 
-Install JDK 25 and download the JAR for your platform from [Atom Vision releases](https://github.com/yuhao1118/photonvision/releases).
+Install JDK 25 and download the JAR for your platform from [Atom Vision releases](https://github.com/yuhao1118/atomvision/releases).
 
 | Platform | JAR suffix | Inference |
 | --- | --- | --- |
