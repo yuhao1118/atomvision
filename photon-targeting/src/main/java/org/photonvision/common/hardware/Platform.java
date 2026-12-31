@@ -186,7 +186,9 @@ public enum Platform {
         return runRobotFile.exists();
     }
 
-    /** The macarm64 distribution requires a native ARM64 JVM, including on Rosetta-capable hosts. */
+    /**
+     * The macarm64 distribution requires a native ARM64 JVM, including on Rosetta-capable hosts.
+     */
     public static boolean isAppleSilicon() {
         String arch = System.getProperty("os.arch");
         return System.getProperty("os.name").startsWith("Mac")

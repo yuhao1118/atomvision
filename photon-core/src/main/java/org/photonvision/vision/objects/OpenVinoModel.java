@@ -25,18 +25,36 @@ import org.photonvision.common.configuration.NeuralNetworkModelsSettings.ModelPr
 /** A single-file Ultralytics detection ONNX export (without embedded NMS). */
 public record OpenVinoModel(ModelProperties getProperties) implements Model {
     public OpenVinoModel {
-        if (getProperties.version() != Version.YOLOV8 && getProperties.version() != Version.YOLOV11) {
+        if (getProperties.version() != Version.YOLOV8
+                && getProperties.version() != Version.YOLOV11) {
             throw new IllegalArgumentException("Choose a YOLOv8 or YOLO11 detection model");
         }
     }
 
     @Override
     public int maxInFlightFrames() {
-        return Boolean.parseBoolean(System.getProperty("photonvision.openvino.async", "true")) ? 2 : 1;
+        return Boolean.parseBoolean(System.getProperty("photonvision.openvino.async", "true"))
+                ? 2
+                : 1;
     }
 
-    @Override public ObjectDetector load() { return new OpenVinoObjectDetector(this); }
-    @Override public Path getPath() { return getProperties.modelPath(); }
-    @Override public String getNickname() { return getProperties.nickname(); }
-    @Override public Family getFamily() { return Family.OPENVINO; }
+    @Override
+    public ObjectDetector load() {
+        return new OpenVinoObjectDetector(this);
+    }
+
+    @Override
+    public Path getPath() {
+        return getProperties.modelPath();
+    }
+
+    @Override
+    public String getNickname() {
+        return getProperties.nickname();
+    }
+
+    @Override
+    public Family getFamily() {
+        return Family.OPENVINO;
+    }
 }

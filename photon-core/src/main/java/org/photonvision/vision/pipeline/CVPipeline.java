@@ -126,9 +126,9 @@ public abstract class CVPipeline<R extends CVPipelineResult, S extends CVPipelin
     }
 
     /**
-     * Owns frame from entry. For asynchronous pipelines the completion callback runs in order
-     * on a single worker, including while the camera is waiting for its next frame.
-     * The caller must not change settings or release resources before discarding pending work.
+     * Owns frame from entry. For asynchronous pipelines the completion callback runs in order on a
+     * single worker, including while the camera is waiting for its next frame. The caller must not
+     * change settings or release resources before discarding pending work.
      */
     public final synchronized void submitFrame(
             Frame frame, QuirkyCamera quirks, BiConsumer<R, Throwable> completion) {
@@ -175,15 +175,22 @@ public abstract class CVPipeline<R extends CVPipelineResult, S extends CVPipelin
             var submitted = request;
             long submittedGeneration = generation;
             if (resultWorker == null) {
-                resultWorker = Executors.newSingleThreadExecutor(
-                        Thread.ofPlatform().daemon().name(getClass().getSimpleName() + " results").factory());
+                resultWorker =
+                        Executors.newSingleThreadExecutor(
+                                Thread.ofPlatform()
+                                        .daemon()
+                                        .name(getClass().getSimpleName() + " results")
+                                        .factory());
             }
-            pending.addLast(CompletableFuture.runAsync(
-                    () -> complete(submitted, submittedGeneration, completion), resultWorker)
-                    .exceptionally(error -> {
-                        logger.error("Unhandled streaming worker failure", error);
-                        return null;
-                    }));
+            pending.addLast(
+                    CompletableFuture.runAsync(
+                                    () -> complete(submitted, submittedGeneration, completion),
+                                    resultWorker)
+                            .exceptionally(
+                                    error -> {
+                                        logger.error("Unhandled streaming worker failure", error);
+                                        return null;
+                                    }));
         } catch (RuntimeException ex) {
             if (request != null) request.release();
             else frame.release();
@@ -191,7 +198,10 @@ public abstract class CVPipeline<R extends CVPipelineResult, S extends CVPipelin
         }
     }
 
-    private void complete(FrameRequest<R> request, long submittedGeneration, BiConsumer<R, Throwable> completion) {
+    private void complete(
+            FrameRequest<R> request,
+            long submittedGeneration,
+            BiConsumer<R, Throwable> completion) {
         R result;
         try (request) {
             synchronized (publicationLock) {

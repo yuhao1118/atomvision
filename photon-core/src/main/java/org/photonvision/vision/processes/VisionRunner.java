@@ -234,9 +234,10 @@ public class VisionRunner implements AutoCloseable {
             while (!Thread.interrupted()) {
                 long start = System.currentTimeMillis();
                 var previous = active;
-                changeSubscriber.processSettingChanges(() -> {
-                    if (previous != null) previous.discardPendingFrames();
-                });
+                changeSubscriber.processSettingChanges(
+                        () -> {
+                            if (previous != null) previous.discardPendingFrames();
+                        });
 
                 List<Runnable> actions;
                 synchronized (runnableList) {
@@ -261,14 +262,16 @@ public class VisionRunner implements AutoCloseable {
                 configureFrameProviderForPipeline(frameSupplier, pipeline);
                 var frame = frameSupplier.get();
 
-                boolean empty = frame.processedImage.getMat().empty() && frame.colorImage.getMat().empty();
+                boolean empty =
+                        frame.processedImage.getMat().empty() && frame.colorImage.getMat().empty();
                 boolean enabled = enabledSupplier.get();
                 boolean samePipeline = pipeline == pipelineSupplier.get();
                 if (empty || !enabled || !samePipeline) {
                     pipeline.discardPendingFrames();
                     frame.release();
                     if (empty || !enabled) {
-                        pipelineResultConsumer.accept(new CVPipelineResult(0l, 0, 0, null, new Frame()));
+                        pipelineResultConsumer.accept(
+                                new CVPipelineResult(0l, 0, 0, null, new Frame()));
                     }
                     continue;
                 }
@@ -280,7 +283,9 @@ public class VisionRunner implements AutoCloseable {
                 }
 
                 long submittedLoop = loopCount++;
-                pipeline.submitFrame(frame, cameraQuirks,
+                pipeline.submitFrame(
+                        frame,
+                        cameraQuirks,
                         (result, error) -> publishResult(result, error, submittedLoop));
             }
         } finally {

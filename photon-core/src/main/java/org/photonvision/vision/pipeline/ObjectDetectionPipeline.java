@@ -103,7 +103,8 @@ public class ObjectDetectionPipeline
     @Override
     protected CVPipelineResult process(Frame frame, ObjectDetectionPipelineSettings settings) {
         var result = objectDetectorPipe.run(frame.colorImage);
-        return finishFrame(frame, result.output, objectDetectorPipe.getClassNames(), result.nanosElapsed);
+        return finishFrame(
+                frame, result.output, objectDetectorPipe.getClassNames(), result.nanosElapsed);
     }
 
     @Override
@@ -117,7 +118,8 @@ public class ObjectDetectionPipeline
         if (objectDetectorPipe.selectedModel() != model) discardPendingFrames();
         var detector = objectDetectorPipe.selectDetector(model);
         long submitStart = System.nanoTime();
-        var inference = detector.submit(frame.colorImage.getMat(), settings.nms, settings.confidence);
+        var inference =
+                detector.submit(frame.colorImage.getMat(), settings.nms, settings.confidence);
         long submitNanos = System.nanoTime() - submitStart;
         var names = detector.getClasses();
 
@@ -150,7 +152,10 @@ public class ObjectDetectionPipeline
     }
 
     private CVPipelineResult finishFrame(
-            Frame frame, List<NeuralNetworkPipeResult> detections, List<String> names, long sumPipeNanosElapsed) {
+            Frame frame,
+            List<NeuralNetworkPipeResult> detections,
+            List<String> names,
+            long sumPipeNanosElapsed) {
         frame.colorImage.getMat().copyTo(frame.processedImage.getMat());
 
         var filterContoursResult = filterContoursPipe.run(detections);

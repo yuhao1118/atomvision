@@ -143,17 +143,12 @@ public class VisionModuleChangeSubscriber extends DataChangeSubscriber {
                     if (propName.startsWith("camera")) {
                         var propMethodName = "set" + propName.replace("camera", "");
                         var methods =
-                                parentModule
-                                        .visionSource
-                                        .getSettables()
-                                        .getClass()
-                                        .getMethods();
+                                parentModule.visionSource.getSettables().getClass().getMethods();
                         for (var method : methods) {
                             if (method.getName().equalsIgnoreCase(propMethodName)) {
                                 try {
                                     method.invoke(
-                                            parentModule.visionSource.getSettables(),
-                                            newPropValue);
+                                            parentModule.visionSource.getSettables(), newPropValue);
                                 } catch (Exception e) {
                                     logger.error(
                                             "Failed to invoke camera settable method: "
@@ -182,8 +177,7 @@ public class VisionModuleChangeSubscriber extends DataChangeSubscriber {
                         logger.error("Unknown exception when setting PSC prop!", e);
                     }
 
-                    parentModule.saveAndBroadcastSelective(
-                            originContext, propName, newPropValue);
+                    parentModule.saveAndBroadcastSelective(originContext, propName, newPropValue);
                 }
             }
         }
