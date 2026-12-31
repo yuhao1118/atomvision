@@ -13,7 +13,7 @@ Install JDK 25 and download the JAR for your platform from [Atom Vision releases
 | Platform | JAR suffix | Inference |
 | --- | --- | --- |
 | Apple Silicon (macOS 26+) | `-macarm64.jar` | Core ML |
-| Linux x86-64 | `-linuxx86-64.jar` | OpenVINO tries NPU, GPU, then CPU. If no device is available, ONNX Runtime uses its CPU provider. |
+| Linux x86-64 | `-linuxx86-64.jar` | `AUTO` prefers OpenVINO devices in order (NPU → GPU → CPU). It falls back to the ONNX Runtime CPU provider only if OpenVINO registers successfully but reports no devices and the host CPU is identified as non-Intel. Explicit NPU or GPU requests never fall back to CPU. |
 
 Run this command in the download directory, replacing `<file.jar>` with the downloaded filename.
 
