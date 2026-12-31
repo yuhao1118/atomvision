@@ -17,7 +17,7 @@ import IconInformation from "~icons/mdi/information";
 import { metricsHistorySnapshot } from "@/stores/settings/GeneralSettingsStore";
 
 const restartProgram = async () => {
-  if (await axiosPost("utils/restartProgram", "restart PhotonVision")) {
+  if (await axiosPost("utils/restartProgram", "restart Atom Vision")) {
     await forceReloadPage();
   }
 };
@@ -77,7 +77,7 @@ const handleOfflineUpdateRequest = async () => {
   } else if (!versionMatch && !dev) {
     offlineUpdateDialog.value = {
       show: true,
-      confirmString: `You are attempting to update from PhotonVision ${currentVersion} on image ${useSettingsStore().general.imageVersion} to ${version} from a different FRC year. These versions may be incompatible. Are you sure you want to proceed?`
+      confirmString: `You are attempting to update from Atom Vision ${currentVersion} on image ${useSettingsStore().general.imageVersion} to ${version} from a different FRC year. These versions may be incompatible. Are you sure you want to proceed?`
     };
   } else if (versionMatch && dev) {
     offlineUpdateDialog.value = {
@@ -88,7 +88,7 @@ const handleOfflineUpdateRequest = async () => {
   } else if (!versionMatch && dev) {
     offlineUpdateDialog.value = {
       show: true,
-      confirmString: `You are attempting to update to a dev version, from PhotonVision ${currentVersion} on image ${useSettingsStore().general.imageVersion} to ${version} from a different FRC year. These versions may be incompatible, and you may experience instability. Are you sure you want to proceed?`
+      confirmString: `You are attempting to update to a dev version, from Atom Vision ${currentVersion} on image ${useSettingsStore().general.imageVersion} to ${version} from a different FRC year. These versions may be incompatible, and you may experience instability. Are you sure you want to proceed?`
     };
   }
 };
@@ -462,7 +462,7 @@ watch(metricsHistorySnapshot, () => {
   <!-- Factory reset modal -->
   <pv-delete-modal
     v-model="showFactoryReset"
-    title="Factory Reset PhotonVision"
+    title="Factory Reset Atom Vision"
     description="This will delete all settings and configurations stored on this device, including network settings. This action cannot be undone."
     expected-confirmation-text="Delete Everything"
     :on-confirm="nukePhotonConfigDirectory"
@@ -484,7 +484,7 @@ watch(metricsHistorySnapshot, () => {
     <pv-card>
       <div class="pb-0 text-lg font-semibold">Import Settings</div>
       <div>
-        Upload and apply previously saved or exported PhotonVision settings to this device
+        Upload and apply previously saved or exported Atom Vision settings to this device
         <div class="pt-4">
           <pv-select
             v-model="importType"

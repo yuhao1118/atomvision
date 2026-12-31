@@ -104,6 +104,6 @@ const { saved, current } = defineProps<{ saved: PVCameraInfo; current: PVCameraI
 
 <style scoped>
 .mismatch {
-  background: #39a4d546 !important;
+  background: color-mix(in srgb, var(--pv-secondary) 27%, transparent) !important;
 }
 </style>

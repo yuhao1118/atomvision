@@ -55,7 +55,7 @@ const navItems = [
 
 const baseItemClass =
   "sidebar-item group flex items-center gap-3 rounded-xl px-3 py-2  text-pv-on-background/80 transition-width duration-200";
-const activeItemClass = "bg-white/5 text-pv-on-background font-semibold";
+const activeItemClass = "bg-pv-primary/11 text-pv-primary! font-semibold [&_svg]:text-inherit!";
 </script>
 
 <template>
@@ -66,11 +66,11 @@ const activeItemClass = "bg-white/5 text-pv-on-background font-semibold";
     <div class="flex items-center justify-center px-3 py-4">
       <img
         v-if="!renderCompact"
-        class="h-16 w-full object-contain"
+        class="h-16 w-full object-contain object-left pl-3"
         src="@/assets/images/logoLarge.svg"
-        alt="large logo"
+        alt="Atom Vision"
       />
-      <img v-else class="h-16 w-full object-contain" src="@/assets/images/logoSmallTransparent.svg" alt="small logo" />
+      <img v-else class="h-16 w-full object-contain" src="@/assets/images/logoSmallTransparent.svg" alt="Atom Vision" />
     </div>
 
     <NavigationMenuRoot class="flex flex-1 flex-col" orientation="vertical">

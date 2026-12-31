@@ -306,7 +306,7 @@ watchEffect(() => {
             useSettingsStore().network.networkingDisabled
           "
           :select-cols="12 - 4"
-          tooltip="Name of the interface PhotonVision should manage the IP address of"
+          tooltip="Name of the interface Atom Vision should manage the IP address of"
           :items="useSettingsStore().networkInterfaceNames"
         />
         <pv-alert
