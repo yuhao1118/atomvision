@@ -62,6 +62,11 @@ public class NeuralNetworkModelsSettings {
                     other.version);
         }
 
+        public ModelProperties withPath(Path path) {
+            return new ModelProperties(
+                    path, nickname, labels, resolutionWidth, resolutionHeight, family, version);
+        }
+
         // ============= Migration code from v2025.3.1 ===========
 
         private static Pattern modelPattern =
@@ -297,16 +302,7 @@ public class NeuralNetworkModelsSettings {
             var local = directory.resolve(model.modelPath.getFileName());
             if (local.equals(model.modelPath) || !Files.isRegularFile(local)) continue;
             modelPathToProperties.remove(model.modelPath);
-            modelPathToProperties.putIfAbsent(
-                    local,
-                    new ModelProperties(
-                            local,
-                            model.nickname,
-                            model.labels,
-                            model.resolutionWidth,
-                            model.resolutionHeight,
-                            model.family,
-                            model.version));
+            modelPathToProperties.putIfAbsent(local, model.withPath(local));
         }
     }
 
@@ -315,10 +311,8 @@ public class NeuralNetworkModelsSettings {
         return modelPathToProperties.values().stream()
                 .filter(
                         model ->
-                                model.family() != Family.ONNX
-                                        || model.modelPath()
-                                                .toString()
-                                                .endsWith(Family.ONNX.extension()))
+                                model.family != Family.ONNX
+                                        || model.modelPath.toString().endsWith(".onnx"))
                 .toArray(ModelProperties[]::new);
     }
 

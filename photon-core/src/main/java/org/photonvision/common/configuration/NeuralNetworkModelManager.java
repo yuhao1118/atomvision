@@ -375,24 +375,10 @@ public class NeuralNetworkModelManager {
             }
         }
 
-        logger.debug(properties.toString());
-
-        if (!supportedBackends.contains(properties.family())) {
-            logger.warn(
-                    "Model "
-                            + properties.nickname()
-                            + " has an unknown extension or is not supported on this hardware.");
-            return;
-        }
-
+        if (!supportedBackends.contains(properties.family())) return;
         try {
             var model = createModel(properties);
             discovered.computeIfAbsent(properties.family(), key -> new ArrayList<>()).add(model);
-            logger.info(
-                    "Loaded model "
-                            + properties.nickname()
-                            + " for backend "
-                            + properties.family().toString());
         } catch (IllegalArgumentException e) {
             logger.error("Failed to load model " + properties.nickname(), e);
         }
@@ -529,6 +515,7 @@ public class NeuralNetworkModelManager {
             }
         }
 
+        models = Map.of();
         // Delete model info
         return ConfigProvider.getInstance().getConfig().getNeuralNetworkProperties().clear();
     }

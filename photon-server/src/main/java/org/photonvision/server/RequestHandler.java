@@ -33,6 +33,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -727,17 +728,17 @@ public class RequestHandler {
             }
 
             String nickname = filename.substring(0, filename.length() - extension.length());
-            var labels = new ArrayList<String>();
             String rawLabels = ctx.formParam("labels");
-            if (rawLabels != null) {
-                for (String label : rawLabels.split(",", -1)) labels.add(label.trim());
-            }
-            if (labels.isEmpty() || labels.stream().anyMatch(String::isEmpty)) {
+            var labels =
+                    Arrays.stream((rawLabels == null ? "" : rawLabels).split(",", -1))
+                            .map(String::trim)
+                            .toList();
+            int width = Integer.parseInt(ctx.formParam("width"));
+            int height = Integer.parseInt(ctx.formParam("height"));
+            if (labels.contains("")) {
                 ctx.status(400).result("Provide a nonempty label for every class.");
                 return;
             }
-            int width = Integer.parseInt(ctx.formParam("width"));
-            int height = Integer.parseInt(ctx.formParam("height"));
             if (width <= 0 || height <= 0) {
                 ctx.status(400).result("Width and height must be positive integers.");
                 return;
@@ -752,21 +753,21 @@ public class RequestHandler {
                                         "Choose a supported YOLO version.");
                     };
 
-            // Verify a complete file before publishing it to the models directory. Use the
-            // original suffix so each runtime can load it, including single-file ONNX models.
+            var properties =
+                    new ModelProperties(
+                            modelPath, nickname, labels, width, height, family, version);
+            // Keep incomplete and invalid uploads outside the directory scanned by discovery.
             var staged = Files.createTempFile(modelsDir.getParent(), "model-", extension);
             try {
                 try (var stream = modelFile.content()) {
                     Files.copy(stream, staged, StandardCopyOption.REPLACE_EXISTING);
                 }
-                if (!testMode) {
-                    var properties =
-                            new ModelProperties(
-                                    staged, nickname, labels, width, height, family, version);
-                    try (var detector = NeuralNetworkModelManager.createModel(properties).load()) {
-                        // Loading validates the model and its tensor shapes.
+                if (!testMode || family == NeuralNetworkModelManager.Family.ONNX) {
+                    try (var detector =
+                            NeuralNetworkModelManager.createModel(properties.withPath(staged))
+                                    .load()) {
+                        // Opening the detector verifies the file and ONNX tensor shapes.
                     } catch (RuntimeException | LinkageError e) {
-                        logger.error("Failed to load object detection model", e);
                         ctx.status(400)
                                 .result("Failed to load object detection model: " + e.getMessage());
                         return;
@@ -776,12 +777,7 @@ public class RequestHandler {
             } finally {
                 Files.deleteIfExists(staged);
             }
-
-            config.getConfig()
-                    .getNeuralNetworkProperties()
-                    .addModelProperties(
-                            new ModelProperties(
-                                    modelPath, nickname, labels, width, height, family, version));
+            config.getConfig().getNeuralNetworkProperties().addModelProperties(properties);
             config.requestSave();
             manager.discoverModels();
             ctx.status(200).result("Successfully uploaded object detection model");
