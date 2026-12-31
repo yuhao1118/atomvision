@@ -4,7 +4,9 @@
 
 PhotonVision is the free, fast, and easy-to-use computer vision solution for the *FIRST* Robotics Competition. You can read an overview of our features [on our website](https://photonvision.org). You can find our comprehensive documentation [here](https://docs.photonvision.org).
 
-For ONNX object detection on Apple Silicon and Linux x86-64, see the [build, model import and verification guide](devTools/onnx/README.md).
+[Desktop releases](https://github.com/yuhao1118/photonvision/releases) include Apple Silicon (macOS 26+) and Linux x86-64 JARs for JDK 25. Run `java --enable-native-access=ALL-UNNAMED -jar <jar>` and open [PhotonVision](http://localhost:5800). Try the bundled ONNX detector at 0.25 confidence. Import static FP32 YOLOv8 or YOLO11 detection models without embedded NMS under **Settings → Object Detection**.
+
+Apple Silicon uses Core ML. Linux tries available OpenVINO devices in order (NPU, GPU, CPU). On non-Intel hosts without a compatible device, AUTO uses the ONNX Runtime CPU provider. Use `-Dphotonvision.openvino.device=NPU` before `-jar` to require an Intel NPU and its system driver. The [build workflow](.github/workflows/build.yml) runs [real inference](photon-core/src/test/java/org/photonvision/vision/objects/OnnxSmoke.java) from the packaged JAR and publishes both desktop builds with checksums on version tags in the personal fork.
 
 The latest release of platform-specific jars and images is found [here](https://github.com/PhotonVision/photonvision/releases).
 

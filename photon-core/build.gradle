@@ -95,6 +95,7 @@ dependencies {
         implementation ort
     } else {
         compileOnly ort
+        testCompileOnly ort
     }
 
     // These stay as implementation dependencies since they don't have native code that gets packaged
