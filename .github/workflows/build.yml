@@ -454,7 +454,7 @@ jobs:
       # The jar is run twice to exercise different code paths.
       - run: |
           echo "=== First run ==="
-          java -jar ${{ matrix.extraOpts }} *.jar --smoketest
+          java ${{ matrix.extraOpts }} --illegal-native-access=deny -jar *.jar --smoketest
           echo "=== Checking for files to corrupt ==="
           find ~ -type f \( -name "*.so" -o -name "*.dylib" \) | head -20
           if [ -d ~/.wpilib ]; then
@@ -472,7 +472,7 @@ jobs:
             echo "~/.wpilib directory does not exist"
           fi
           echo "=== Second run ==="
-          java -jar ${{ matrix.extraOpts }} *.jar --smoketest
+          java ${{ matrix.extraOpts }} -jar *.jar --smoketest
         if: ${{ (matrix.os) != 'windows-latest' }}
       - run: |
           ls *.jar | %{ Write-Host "Running $($_.Name)"; Start-Process "java" -ArgumentList "-jar `"$($_.FullName)`" --smoketest" -NoNewWindow -Wait; break }

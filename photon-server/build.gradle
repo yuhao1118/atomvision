@@ -39,6 +39,7 @@ if (wpilibNativeName in ["macarm64", "linuxx86-64"]) {
 }
 
 shadowJar {
+    manifest.attributes('Enable-Native-Access': 'ALL-UNNAMED')
     dependsOn 'buildAndCopyUI'
 
     archiveBaseName = "photonvision"
