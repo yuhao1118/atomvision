@@ -94,7 +94,7 @@ public class VisionModuleChangeSubscriber extends DataChangeSubscriber {
         changeListLock.lock();
         try {
             changes = settingChanges;
-            if (!changes.isEmpty()) settingChanges = new ArrayList<>();
+            settingChanges = new ArrayList<>();
         } finally {
             changeListLock.unlock();
         }
