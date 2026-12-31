@@ -17,6 +17,7 @@
 
 package org.photonvision.common.configuration;
 
+import io.avaje.jsonb.Json;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -40,6 +41,7 @@ import org.photonvision.common.logging.LogGroup;
 import org.photonvision.common.logging.Logger;
 import org.photonvision.tflite.TFLiteJNI.TFLiteSource;
 import org.photonvision.vision.objects.Model;
+import org.photonvision.vision.objects.OnnxModel;
 import org.photonvision.vision.objects.RknnModel;
 import org.photonvision.vision.objects.TFLiteModel;
 
@@ -190,6 +192,15 @@ public class NeuralNetworkModelManager {
                         Family.RUBIK,
                         Version.YOLOV11));
 
+        nnProps.addModelProperties(
+                new ModelProperties(
+                        modelsDirectory.toPath().toAbsolutePath().resolve("yolov8n-coco.onnx"),
+                        "COCO YOLOv8n (ONNX)",
+                        cocoLabels,
+                        640,
+                        480,
+                        Family.ONNX,
+                        Version.YOLOV8));
         return nnProps;
     }
 
@@ -200,6 +211,10 @@ public class NeuralNetworkModelManager {
      */
     private NeuralNetworkModelManager() {
         switch (Platform.getCurrentPlatform()) {
+            case MACOS -> {
+                if (Platform.isAppleSilicon()) supportedBackends.add(Family.ONNX);
+            }
+            case LINUX_64 -> supportedBackends.add(Family.ONNX);
             case LINUX_QCS6490 -> supportedBackends.add(Family.RUBIK);
             case LINUX_RK3588_64 -> supportedBackends.add(Family.RKNN);
             default -> {
@@ -239,14 +254,23 @@ public class NeuralNetworkModelManager {
     private static final Logger logger =
             new Logger(NeuralNetworkModelManager.class, LogGroup.Config);
 
+    @Json
     public enum Family {
         RKNN(".rknn"),
-        RUBIK(".tflite");
+        RUBIK(".tflite"),
+        // Early desktop builds persisted a provider name with the model.
+        @Json.Alias({"COREML", "OPENVINO"})
+        ONNX(".onnx");
 
         private final String fileExtension;
 
-        private Family(String fileExtension) {
+        Family(String fileExtension) {
             this.fileExtension = fileExtension;
+        }
+
+        @Json.Value
+        public String format() {
+            return name();
         }
 
         public String extension() {
@@ -274,7 +298,23 @@ public class NeuralNetworkModelManager {
      *
      * <p>The first model in the list is the default model.
      */
-    Map<Family, ArrayList<Model>> models;
+    volatile Map<Family, ArrayList<Model>> models = Map.of();
+
+    /** Resolve the model format on this device. */
+    public Optional<Family> backendForFile(String filename) {
+        return supportedBackends.stream()
+                .filter(family -> filename.endsWith(family.extension()))
+                .findFirst();
+    }
+
+    /** Use the same model factory when validating uploads and discovering persisted models. */
+    public static Model createModel(ModelProperties properties) {
+        return switch (properties.family()) {
+            case ONNX -> new OnnxModel(properties);
+            case RKNN -> new RknnModel(properties);
+            case RUBIK -> new TFLiteModel(properties, TFLiteSource.RUBIK);
+        };
+    }
 
     /**
      * Retrieves the model with the specified name, assuming it is available under a supported
@@ -286,41 +326,29 @@ public class NeuralNetworkModelManager {
      * @return an Optional containing the model if found, or an empty Optional if not found
      */
     public Optional<Model> getModel(Path modelPath) {
-        if (models == null) {
-            return Optional.empty();
-        }
-
-        // Check if the model exists in any supported backend
+        var snapshot = models;
         for (Family backend : supportedBackends) {
-            if (models.containsKey(backend)) {
-                Optional<Model> model =
-                        models.get(backend).stream()
-                                .filter(m -> m.getPath().equals(modelPath))
-                                .findFirst();
-                if (model.isPresent()) {
-                    return model;
-                }
+            var candidates = snapshot.get(backend);
+            if (candidates == null) continue;
+            for (Model model : candidates) {
+                if (model.getPath().equals(modelPath)) return Optional.of(model);
             }
         }
-
         return Optional.empty();
     }
 
     /** The default model when no model is specified. */
     public Optional<Model> getDefaultModel() {
-        if (models == null || supportedBackends.isEmpty()) {
-            return Optional.empty();
+        var snapshot = models;
+        for (Family backend : supportedBackends) {
+            var candidates = snapshot.get(backend);
+            if (candidates != null && !candidates.isEmpty())
+                return Optional.of(candidates.getFirst());
         }
-
-        return models.get(supportedBackends.get(0)).stream().findFirst();
+        return Optional.empty();
     }
 
-    // Do checking later on, when we create the model object
-    private void loadModel(Path path) {
-        if (models == null) {
-            models = new HashMap<>();
-        }
-
+    private void loadModel(Path path, Map<Family, ArrayList<Model>> discovered) {
         ModelProperties properties =
                 ConfigProvider.getInstance()
                         .getConfig()
@@ -347,35 +375,10 @@ public class NeuralNetworkModelManager {
             }
         }
 
-        logger.debug(properties.toString());
-
-        if (!supportedBackends.contains(properties.family())) {
-            logger.warn(
-                    "Model "
-                            + properties.nickname()
-                            + " has an unknown extension or is not supported on this hardware.");
-            return;
-        }
-
-        if (!models.containsKey(properties.family())) {
-            models.put(properties.family(), new ArrayList<>());
-        }
-
+        if (!supportedBackends.contains(properties.family())) return;
         try {
-            switch (properties.family()) {
-                case RKNN -> {
-                    models.get(properties.family()).add(new RknnModel(properties));
-                }
-                case RUBIK -> {
-                    models.get(properties.family())
-                            .add(new TFLiteModel(properties, TFLiteSource.RUBIK));
-                }
-            }
-            logger.info(
-                    "Loaded model "
-                            + properties.nickname()
-                            + " for backend "
-                            + properties.family().toString());
+            var model = createModel(properties);
+            discovered.computeIfAbsent(properties.family(), key -> new ArrayList<>()).add(model);
         } catch (IllegalArgumentException e) {
             logger.error("Failed to load model " + properties.nickname(), e);
         }
@@ -397,36 +400,18 @@ public class NeuralNetworkModelManager {
             return;
         }
 
-        models = new HashMap<>();
-
+        // A camera can be submitting frames while an upload refreshes the model list.
+        // Publish the complete, sorted registry in a single write.
+        var discovered = new HashMap<Family, ArrayList<Model>>();
         try (Stream<Path> files = Files.walk(modelsDirectory.toPath())) {
             files.filter(Files::isRegularFile)
-                    .filter(
-                            path ->
-                                    supportedBackends.stream()
-                                            .anyMatch(
-                                                    family ->
-                                                            path.toString()
-                                                                    .endsWith(family.extension())))
-                    .forEach(this::loadModel);
+                    .filter(path -> backendForFile(path.toString()).isPresent())
+                    .sorted()
+                    .forEach(path -> loadModel(path, discovered));
+            models = discovered;
         } catch (IOException e) {
             logger.error("Failed to discover models at " + modelsDirectory.getAbsolutePath(), e);
         }
-
-        // After loading all of the models, sort them by name to ensure a consistent ordering
-        models.forEach(
-                (backend, backendModels) ->
-                        backendModels.sort((a, b) -> a.getPath().compareTo(b.getPath())));
-
-        // Log
-        StringBuilder sb = new StringBuilder();
-        sb.append("Discovered models: ");
-        models.forEach(
-                (backend, backendModels) -> {
-                    sb.append(backend).append(" [");
-                    backendModels.forEach(model -> sb.append(model.getPath()).append(", "));
-                    sb.append("] ");
-                });
     }
 
     /**
@@ -502,14 +487,12 @@ public class NeuralNetworkModelManager {
             logger.error("Error extracting models", e);
         }
 
-        // Combine with existing properties
-        ConfigProvider.getInstance()
-                .getConfig()
-                .setNeuralNetworkProperties(
-                        supportedProperties.sum(
-                                ConfigProvider.getInstance()
-                                        .getConfig()
-                                        .getNeuralNetworkProperties()));
+        var config = ConfigProvider.getInstance().getConfig();
+        var saved = config.getNeuralNetworkProperties();
+        if (supportedBackends.contains(Family.ONNX)) {
+            saved.relocateOnnxModels(modelsDirectory.toPath().toAbsolutePath());
+        }
+        config.setNeuralNetworkProperties(supportedProperties.sum(saved));
     }
 
     public boolean clearModels() {
@@ -532,56 +515,8 @@ public class NeuralNetworkModelManager {
             }
         }
 
+        models = Map.of();
         // Delete model info
         return ConfigProvider.getInstance().getConfig().getNeuralNetworkProperties().clear();
-    }
-
-    public File exportSingleModel(String modelPath) {
-        try {
-            File modelFile = new File(modelPath);
-            if (!modelFile.exists()) {
-                logger.error("Model file does not exist: " + modelFile.getAbsolutePath());
-                return null;
-            }
-
-            ModelProperties properties =
-                    ConfigProvider.getInstance()
-                            .getConfig()
-                            .getNeuralNetworkProperties()
-                            .getModel(Path.of(modelPath));
-
-            String fileName = "";
-            String suffix = modelFile.getName().substring(modelFile.getName().lastIndexOf('.'));
-            if (properties != null) {
-                fileName =
-                        String.format(
-                                "%s-%s-%s-%dx%d-%s",
-                                properties.nickname().replace(" ", ""),
-                                properties.family(),
-                                properties.version(),
-                                properties.resolutionWidth(),
-                                properties.resolutionHeight(),
-                                String.join("_", properties.labels()));
-            } else {
-                fileName = new File(modelPath).getName();
-            }
-
-            try {
-                var out = Files.createTempFile(fileName, suffix);
-                Files.copy(
-                        modelFile.toPath(),
-                        out,
-                        StandardCopyOption.REPLACE_EXISTING,
-                        StandardCopyOption.COPY_ATTRIBUTES);
-                return out.toFile();
-            } catch (Exception e) {
-                e.printStackTrace();
-                logger.error("Failed to export model file: " + modelFile.getAbsolutePath(), e);
-                return null;
-            }
-        } catch (Exception e) {
-            logger.error("Failed to export model file: " + modelPath, e);
-            return null;
-        }
     }
 }

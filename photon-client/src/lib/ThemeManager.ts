@@ -8,17 +8,17 @@ export type ThemeBase = {
 };
 
 const LightThemeDefaults: ThemeBase = {
-  background: "#232C37",
-  surface: "#006492",
-  primary: "#FFD843",
-  secondary: "#39A4D5"
+  background: "#161617",
+  surface: "#29282B",
+  primary: "#FF9459",
+  secondary: "#FFD599"
 };
 
 const DarkThemeDefaults: ThemeBase = {
-  background: "#151515",
-  surface: "#1c232c",
-  primary: "#39A4D5",
-  secondary: "#FFD843"
+  background: "#101011",
+  surface: "#1E1D20",
+  primary: "#FFD599",
+  secondary: "#FF9459"
 };
 
 export const themeDefaults: Record<ThemeName, ThemeBase> = {

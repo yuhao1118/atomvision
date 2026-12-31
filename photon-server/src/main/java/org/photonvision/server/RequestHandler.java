@@ -23,14 +23,17 @@ import io.avaje.jsonb.Types;
 import io.javalin.http.Context;
 import io.javalin.http.UploadedFile;
 import java.io.*;
+import java.net.URI;
+import java.net.URLEncoder;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.LinkedList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -60,13 +63,9 @@ import org.photonvision.common.networking.NetworkManager;
 import org.photonvision.common.util.ShellExec;
 import org.photonvision.common.util.TimedTaskManager;
 import org.photonvision.common.util.file.ProgramDirectoryUtilities;
-import org.photonvision.tflite.TFLiteJNI.TFLiteSource;
 import org.photonvision.vision.calibration.CameraCalibrationCoefficients;
 import org.photonvision.vision.camera.CameraQuirk;
 import org.photonvision.vision.camera.PVCameraInfo;
-import org.photonvision.vision.objects.ObjectDetector;
-import org.photonvision.vision.objects.RknnModel;
-import org.photonvision.vision.objects.TFLiteModel;
 import org.photonvision.vision.processes.VisionSourceManager;
 import org.zeroturnaround.zip.ZipUtil;
 
@@ -700,162 +699,94 @@ public class RequestHandler {
 
     public static void onImportObjectDetectionModelRequest(Context ctx) {
         try {
-            // Retrieve the uploaded files
             var modelFile = ctx.uploadedFile("modelFile");
-
-            // Strip any whitespaces on either side of the commas
-            LinkedList<String> labels = new LinkedList<>();
-            String rawLabels = ctx.formParam("labels");
-            if (rawLabels != null) {
-                for (String label : rawLabels.split(",")) {
-                    labels.add(label.trim());
-                }
+            if (modelFile == null) {
+                ctx.status(400).result("Choose a model file.");
+                return;
             }
+            var manager = NeuralNetworkModelManager.getInstance();
+            String filename = modelFile.filename();
+            var backend = manager.backendForFile(filename);
+            if (backend.isEmpty()) {
+                ctx.status(400).result("This model format is not supported on this device.");
+                return;
+            }
+            var family = backend.get();
+            String extension = family.extension();
+            var config = ConfigProvider.getInstance();
+            Path modelsDir = config.getModelsDirectory().toPath().toAbsolutePath().normalize();
+            Path modelPath = modelsDir.resolve(filename).normalize();
+            if (!modelsDir.equals(modelPath.getParent())
+                    || !modelPath.getFileName().toString().equals(filename)
+                    || filename.length() <= extension.length()) {
+                ctx.status(400).result("Choose a valid model filename.");
+                return;
+            }
+            if (Files.exists(modelPath)) {
+                ctx.status(400).result("A model with this filename already exists.");
+                return;
+            }
+
+            String nickname = filename.substring(0, filename.length() - extension.length());
+            String rawLabels = ctx.formParam("labels");
+            var labels =
+                    Arrays.stream((rawLabels == null ? "" : rawLabels).split(",", -1))
+                            .map(String::trim)
+                            .toList();
             int width = Integer.parseInt(ctx.formParam("width"));
             int height = Integer.parseInt(ctx.formParam("height"));
-            NeuralNetworkModelManager.Version version =
-                    switch (ctx.formParam("version").toString()) {
+            if (labels.contains("")) {
+                ctx.status(400).result("Provide a nonempty label for every class.");
+                return;
+            }
+            if (width <= 0 || height <= 0) {
+                ctx.status(400).result("Width and height must be positive integers.");
+                return;
+            }
+            var version =
+                    switch (String.valueOf(ctx.formParam("version"))) {
                         case "YOLOv5" -> NeuralNetworkModelManager.Version.YOLOV5;
                         case "YOLOv8" -> NeuralNetworkModelManager.Version.YOLOV8;
                         case "YOLO11" -> NeuralNetworkModelManager.Version.YOLOV11;
-                        // Add more versions as necessary for new models
-                        default -> {
-                            ctx.status(400);
-                            ctx.result("The provided version was not valid");
-                            logger.error("The provided version was not valid");
-                            yield null;
-                        }
+                        default ->
+                                throw new IllegalArgumentException(
+                                        "Choose a supported YOLO version.");
                     };
 
-            if (modelFile == null) {
-                ctx.status(400);
-                ctx.result(
-                        "No File was sent with the request. Make sure that the model file is sent at the key 'modelFile'");
-                logger.error(
-                        "No File was sent with the request. Make sure that the model file is sent at the key 'modelFile'");
-                return;
-            }
-
-            if (labels == null || labels.isEmpty()) {
-                ctx.status(400);
-                ctx.result("The provided labels were malformed");
-                logger.error("The provided labels were malformed");
-                return;
-            }
-
-            if (width < 0
-                    || height < 0
-                    || width != Math.floor(width)
-                    || height != Math.floor(height)) {
-                ctx.status(400);
-                ctx.result(
-                        "The provided width and height were malformed. They must be integers greater than one.");
-                logger.error(
-                        "The provided width and height were malformed.  They must be integers greater than one.");
-                return;
-            }
-
-            NeuralNetworkModelManager.Family family;
-
-            switch (Platform.getCurrentPlatform()) {
-                case LINUX_QCS6490:
-                    family = NeuralNetworkModelManager.Family.RUBIK;
-                    break;
-                case LINUX_RK3588_64:
-                    family = NeuralNetworkModelManager.Family.RKNN;
-                    break;
-                default:
-                    ctx.status(400);
-                    ctx.result("The current platform does not support object detection models");
-                    logger.error("The current platform does not support object detection models");
-                    return;
-            }
-
-            // If adding additional platforms, check platform matches
-            if (!modelFile.extension().contains(family.extension())) {
-                ctx.status(400);
-                ctx.result(
-                        "The uploaded file was not of type '"
-                                + family.extension()
-                                + "'. The uploaded file should be a ."
-                                + family.extension()
-                                + " file.");
-                logger.error(
-                        "The uploaded file was not of type '"
-                                + family.extension()
-                                + "'. The uploaded file should be a ."
-                                + family.extension()
-                                + " file.");
-                return;
-            }
-
-            Path modelPath =
-                    Paths.get(
-                            ConfigProvider.getInstance().getModelsDirectory().toString(),
-                            modelFile.filename());
-
-            if (modelPath.toFile().exists()) {
-                ctx.status(400);
-                ctx.result(
-                        "The model file already exists. Please delete the existing model file before uploading a new one.");
-                logger.error(
-                        "The model file already exists. Please delete the existing model file before uploading a new one.");
-                return;
-            }
-
-            try (InputStream modelFileStream = modelFile.content()) {
-                Files.copy(modelFileStream, modelPath, StandardCopyOption.REPLACE_EXISTING);
-            }
-
-            int idx = modelFile.filename().lastIndexOf('.');
-            String nickname = modelFile.filename().substring(0, idx);
-
-            ModelProperties modelProperties =
+            var properties =
                     new ModelProperties(
                             modelPath, nickname, labels, width, height, family, version);
-
-            if (!testMode) {
-                ObjectDetector objDetector = null;
-
-                try {
-                    objDetector =
-                            switch (family) {
-                                case RUBIK ->
-                                        new TFLiteModel(modelProperties, TFLiteSource.RUBIK).load();
-                                case RKNN -> new RknnModel(modelProperties).load();
-                            };
-                } catch (RuntimeException e) {
-                    ctx.status(400);
-                    ctx.result("Failed to load object detection model: " + e.getMessage());
-
-                    try {
-                        Files.deleteIfExists(modelPath);
-                    } catch (IOException ex) {
-                        e.addSuppressed(ex);
-                    }
-
-                    logger.error("Failed to load object detection model", e);
-                    return;
-                } finally {
-                    if (objDetector != null) {
-                        objDetector.release();
+            // Keep incomplete and invalid uploads outside the directory scanned by discovery.
+            var staged = Files.createTempFile(modelsDir.getParent(), "model-", extension);
+            try {
+                try (var stream = modelFile.content()) {
+                    Files.copy(stream, staged, StandardCopyOption.REPLACE_EXISTING);
+                }
+                if (!testMode || family == NeuralNetworkModelManager.Family.ONNX) {
+                    try (var detector =
+                            NeuralNetworkModelManager.createModel(properties.withPath(staged))
+                                    .load()) {
+                        // Opening the detector verifies the file and ONNX tensor shapes.
+                    } catch (RuntimeException | LinkageError e) {
+                        ctx.status(400)
+                                .result("Failed to load object detection model: " + e.getMessage());
+                        return;
                     }
                 }
+                Files.move(staged, modelPath);
+            } finally {
+                Files.deleteIfExists(staged);
             }
-            ConfigProvider.getInstance()
-                    .getConfig()
-                    .getNeuralNetworkProperties()
-                    .addModelProperties(modelProperties);
-
-            logger.debug(
-                    ConfigProvider.getInstance()
-                            .getConfig()
-                            .getNeuralNetworkProperties()
-                            .toString());
-
-            NeuralNetworkModelManager.getInstance().discoverModels();
-
+            config.getConfig().getNeuralNetworkProperties().addModelProperties(properties);
+            config.requestSave();
+            manager.discoverModels();
             ctx.status(200).result("Successfully uploaded object detection model");
+        } catch (NumberFormatException e) {
+            ctx.status(400).result("Width and height must be positive integers.");
+            return;
+        } catch (IllegalArgumentException | FileAlreadyExistsException e) {
+            ctx.status(400).result(e.getMessage());
+            return;
         } catch (Exception e) {
             ctx.status(500).result("Error processing files: " + e.getMessage());
             logger.error("Error processing new object detection model", e);
@@ -905,16 +836,27 @@ public class RequestHandler {
                 return;
             }
 
-            File modelFile = NeuralNetworkModelManager.getInstance().exportSingleModel(modelPath);
+            Path path =
+                    modelPath.startsWith("file:")
+                            ? Path.of(URI.create(modelPath))
+                            : Path.of(modelPath);
+            var model = NeuralNetworkModelManager.getInstance().getModel(path);
+            if (model.isEmpty()) {
+                ctx.status(404).result("Unknown object detection model.");
+                return;
+            }
 
-            var stream = new FileInputStream(modelFile);
-            logger.info("Uploading object detection model with size " + stream.available());
-
+            // COCO label lists exceed the filesystem filename limit. Stream the registered
+            // file directly and preserve its real extension across ONNX backends.
+            var name =
+                    URLEncoder.encode(path.getFileName().toString(), StandardCharsets.UTF_8)
+                            .replace("+", "%20");
             ctx.contentType("application/octet-stream");
-            ctx.header("Content-Disposition", "attachment; filename=" + modelFile.getName());
-
-            ctx.result(stream);
+            ctx.header("Content-Disposition", "attachment; filename*=UTF-8''%s".formatted(name));
+            ctx.result(Files.newInputStream(model.get().getPath()));
             ctx.status(200);
+        } catch (IllegalArgumentException e) {
+            ctx.status(400).result("Invalid model path.");
         } catch (IOException e) {
             logger.error("Unable to export object detection model, " + e);
             ctx.status(500);
@@ -1033,6 +975,10 @@ public class RequestHandler {
                 return;
             }
 
+            if (NeuralNetworkModelManager.getInstance().getModel(request.modelPath).isEmpty()) {
+                ctx.status(400).result("Unknown object detection model.");
+                return;
+            }
             if (!request.modelPath.toFile().delete()) {
                 ctx.status(500);
                 ctx.result("Unable to delete the model file");
@@ -1050,6 +996,7 @@ public class RequestHandler {
                 return;
             }
 
+            ConfigProvider.getInstance().requestSave();
             NeuralNetworkModelManager.getInstance().discoverModels();
 
             ctx.status(200).result("Successfully deleted object detection model");
@@ -1107,6 +1054,7 @@ public class RequestHandler {
                 return;
             }
 
+            ConfigProvider.getInstance().requestSave();
             NeuralNetworkModelManager.getInstance().discoverModels();
             ctx.status(200).result("Successfully renamed object detection model");
 
@@ -1129,6 +1077,8 @@ public class RequestHandler {
         try {
             NeuralNetworkModelManager.getInstance().clearModels();
             NeuralNetworkModelManager.getInstance().extractModels();
+            NeuralNetworkModelManager.getInstance().discoverModels();
+            ConfigProvider.getInstance().requestSave();
             ctx.status(200).result("Successfully cleared and reset object detection models");
         } catch (Exception e) {
             ctx.status(500);

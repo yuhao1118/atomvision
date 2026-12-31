@@ -95,7 +95,7 @@ public class VisionModule implements AutoCloseable {
     private int outputStreamPort = -1;
 
     private int fpsLimit = -1;
-    private boolean enabled = true;
+    private volatile boolean enabled = true;
 
     FileSaveFrameConsumer inputFrameSaver;
     FileSaveFrameConsumer outputFrameSaver;
@@ -841,7 +841,7 @@ public class VisionModule implements AutoCloseable {
     }
 
     public void setTargetModel(TargetModel targetModel) {
-        var pipelineSettings = pipelineManager.getCurrentPipeline().getSettings();
+        var pipelineSettings = pipelineManager.getCurrentPipelineSettings();
         if (pipelineSettings instanceof ReflectivePipelineSettings settings) {
             settings.targetModel = targetModel;
             saveAndBroadcastAll();

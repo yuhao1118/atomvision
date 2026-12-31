@@ -24,6 +24,10 @@ import org.photonvision.common.configuration.NeuralNetworkModelsSettings.ModelPr
 public interface Model {
     public ObjectDetector load();
 
+    default int maxInFlightFrames() {
+        return 1;
+    }
+
     /**
      * Gets the path to the model file. This is being used as a UID.
      *

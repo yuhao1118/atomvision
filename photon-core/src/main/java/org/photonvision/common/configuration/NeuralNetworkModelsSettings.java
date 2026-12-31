@@ -40,7 +40,7 @@ import org.photonvision.common.configuration.NeuralNetworkModelManager.Version;
 public class NeuralNetworkModelsSettings {
     /*
      * The properties of the model. This is used to determine which model to load.
-     * The only families currently supported are RKNN and Rubik (custom .tflite)
+     * The family identifies the model format. Hardware selection happens at load time.
      */
     @Json
     public record ModelProperties(
@@ -60,6 +60,11 @@ public class NeuralNetworkModelsSettings {
                     other.resolutionHeight,
                     other.family,
                     other.version);
+        }
+
+        public ModelProperties withPath(Path path) {
+            return new ModelProperties(
+                    path, nickname, labels, resolutionWidth, resolutionHeight, family, version);
         }
 
         // ============= Migration code from v2025.3.1 ===========
@@ -285,6 +290,30 @@ public class NeuralNetworkModelsSettings {
     @Json.Property("models")
     public ModelProperties[] getModels() {
         return modelPathToProperties.values().toArray(new ModelProperties[0]);
+    }
+
+    /**
+     * Backups contain absolute paths. Bind restored ONNX files to this server's models directory.
+     */
+    public void relocateOnnxModels(Path directory) {
+        for (var model : getModels()) {
+            if (model.family != Family.ONNX
+                    || !model.modelPath.toString().endsWith(Family.ONNX.extension())) continue;
+            var local = directory.resolve(model.modelPath.getFileName());
+            if (local.equals(model.modelPath) || !Files.isRegularFile(local)) continue;
+            modelPathToProperties.remove(model.modelPath);
+            modelPathToProperties.putIfAbsent(local, model.withPath(local));
+        }
+    }
+
+    /** Keep metadata for retired Apple exports in backups, but omit them from model selection. */
+    public ModelProperties[] modelsForUi() {
+        return modelPathToProperties.values().stream()
+                .filter(
+                        model ->
+                                model.family != Family.ONNX
+                                        || model.modelPath.toString().endsWith(".onnx"))
+                .toArray(ModelProperties[]::new);
     }
 
     /**

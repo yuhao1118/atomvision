@@ -153,6 +153,10 @@ public class PipelineManager implements AutoCloseable {
      */
     public CVPipeline getCurrentPipeline() {
         updatePipelineFromRequested();
+        return activePipeline();
+    }
+
+    private CVPipeline activePipeline() {
         return switch (currentPipelineIndex) {
             case CAL_3D_INDEX -> calibration3dPipeline;
             case DRIVERMODE_INDEX -> driverModePipeline;
@@ -216,6 +220,8 @@ public class PipelineManager implements AutoCloseable {
             return;
         }
 
+        // Stop publishing results belonging to the old index before activating the new one.
+        activePipeline().discardPendingFrames();
         currentPipelineIndex = newIndex;
 
         if (newIndex >= 0) {
@@ -361,6 +367,7 @@ public class PipelineManager implements AutoCloseable {
      * @param index The idx to remove
      */
     private int removePipelineInternal(int index) {
+        activePipeline().discardPendingFrames();
         userPipelineSettings.remove(index);
         currentPipelineIndex = Math.min(index, userPipelineSettings.size() - 1);
         reassignIndexes();
@@ -514,6 +521,7 @@ public class PipelineManager implements AutoCloseable {
 
         logger.info("Adding new pipe of type " + type + " at idx " + idx);
 
+        activePipeline().discardPendingFrames();
         userPipelineSettings.set(idx, newSettings);
 
         setPipelineInternal(idx);

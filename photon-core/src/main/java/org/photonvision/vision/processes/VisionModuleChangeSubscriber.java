@@ -65,15 +65,15 @@ public class VisionModuleChangeSubscriber extends DataChangeSubscriber {
             logger.trace("Got PSC event - propName: " + wsEvent.propertyName);
             changeListLock.lock();
             try {
+                var manager = parentModule.pipelineManager;
+                var settings = manager.getPipelineSettings(manager.getRequestedIndex());
+                if (settings == null) settings = manager.getCurrentPipelineSettings();
                 getSettingChanges()
                         .add(
                                 new VisionModuleChange<T>(
                                         wsEvent.propertyName,
                                         wsEvent.data,
-                                        parentModule
-                                                .pipelineManager
-                                                .getCurrentPipeline()
-                                                .getSettings(),
+                                        settings,
                                         wsEvent.originContext));
             } finally {
                 changeListLock.unlock();
@@ -86,10 +86,22 @@ public class VisionModuleChangeSubscriber extends DataChangeSubscriber {
     }
 
     public void processSettingChanges() {
-        // special case for non-PipelineSetting changes
+        processSettingChanges(() -> {});
+    }
+
+    public void processSettingChanges(Runnable beforeChanges) {
+        List<VisionModuleChange<?>> changes;
         changeListLock.lock();
         try {
-            for (var change : settingChanges) {
+            changes = settingChanges;
+            settingChanges = new ArrayList<>();
+        } finally {
+            changeListLock.unlock();
+        }
+        // Wait for outstanding results outside the event-list lock.
+        if (!changes.isEmpty()) {
+            beforeChanges.run();
+            for (var change : changes) {
                 var propName = change.getPropName();
                 var newPropValue = change.getNewPropValue();
                 var currentSettings = change.getCurrentSettings();
@@ -175,9 +187,6 @@ public class VisionModuleChangeSubscriber extends DataChangeSubscriber {
                     }
                 }
             }
-            getSettingChanges().clear();
-        } finally {
-            changeListLock.unlock();
         }
     }
 

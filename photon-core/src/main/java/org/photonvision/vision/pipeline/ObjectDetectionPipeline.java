@@ -53,26 +53,21 @@ public class ObjectDetectionPipeline
         this.settings = settings;
     }
 
-    @Override
-    protected void setPipeParamsImpl() {
+    private Model selectedModel() {
         Optional<Model> selectedModel =
                 settings.model != null
                         ? NeuralNetworkModelManager.getInstance()
                                 .getModel(settings.model.modelPath())
                         : Optional.empty();
+        return selectedModel
+                .or(() -> NeuralNetworkModelManager.getInstance().getDefaultModel())
+                .orElseGet(NullModel::getInstance);
+    }
 
-        // If the desired model couldn't be found, log an error and try to use the default model
-        if (selectedModel.isEmpty()) {
-            selectedModel = NeuralNetworkModelManager.getInstance().getDefaultModel();
-        }
-
-        // If the model remains empty, use the NullModel
-        if (selectedModel.isEmpty()) {
-            selectedModel = Optional.of(NullModel.getInstance());
-        }
+    @Override
+    protected void setPipeParamsImpl() {
         objectDetectorPipe.setParams(
-                new ObjectDetectionPipeParams(
-                        settings.confidence, settings.nms, selectedModel.get()));
+                new ObjectDetectionPipeParams(settings.confidence, settings.nms, selectedModel()));
 
         DualOffsetValues dualOffsetValues =
                 new DualOffsetValues(
@@ -102,6 +97,11 @@ public class ObjectDetectionPipeline
                         settings.contourTargetOffsetPointEdge,
                         settings.contourTargetOrientation,
                         frameStaticProperties));
+    }
+
+    @Override
+    protected int maxInFlightFrames() {
+        return selectedModel().maxInFlightFrames();
     }
 
     @Override
@@ -143,12 +143,13 @@ public class ObjectDetectionPipeline
     }
 
     @Override
-    public void release() {
+    public synchronized void release() {
+        if (released) return;
+        super.release();
         calculateFPSPipe.release();
         objectDetectorPipe.release();
         sortContoursPipe.release();
         collect2dTargetsPipe.release();
         filterContoursPipe.release();
-        super.release();
     }
 }
