@@ -139,6 +139,27 @@ class OnnxModelTest {
     }
 
     @Test
+    void restoresAnOnnxBackupToADifferentDirectoryWithoutOverwritingLocalMetadata()
+            throws IOException {
+        var settings = new NeuralNetworkModelsSettings();
+        var original = properties(Version.YOLOV8, 640, 480, "Fuel");
+        settings.addModelProperties(original);
+        var local = Files.createDirectory(directory.resolve("destination"));
+        settings.relocateOnnxModels(local);
+        assertEquals(original, settings.getModel(file));
+        var copied = Files.copy(file, local.resolve(file.getFileName()));
+        settings.relocateOnnxModels(local);
+        assertEquals(1, settings.getModels().length);
+        assertEquals(original.labels(), settings.getModel(copied).labels());
+        assertEquals(copied, settings.getModel(copied).modelPath());
+        settings.renameModel(copied, "Keep this name");
+        settings.addModelProperties(original);
+        settings.relocateOnnxModels(local);
+        assertEquals(1, settings.getModels().length);
+        assertEquals("Keep this name", settings.getModel(copied).nickname());
+    }
+
+    @Test
     void autoPrefersNpuThenGpuAndExplicitRequestsNeverDowngrade() {
         var devices = List.of("CPU", "GPU.0", "NPU");
         assertEquals(2, OnnxProvider.selectDevice("AUTO", devices));

@@ -287,6 +287,29 @@ public class NeuralNetworkModelsSettings {
         return modelPathToProperties.values().toArray(new ModelProperties[0]);
     }
 
+    /**
+     * Backups contain absolute paths. Bind restored ONNX files to this server's models directory.
+     */
+    public void relocateOnnxModels(Path directory) {
+        for (var model : getModels()) {
+            if (model.family != Family.ONNX
+                    || !model.modelPath.toString().endsWith(Family.ONNX.extension())) continue;
+            var local = directory.resolve(model.modelPath.getFileName());
+            if (local.equals(model.modelPath) || !Files.isRegularFile(local)) continue;
+            modelPathToProperties.remove(model.modelPath);
+            modelPathToProperties.putIfAbsent(
+                    local,
+                    new ModelProperties(
+                            local,
+                            model.nickname,
+                            model.labels,
+                            model.resolutionWidth,
+                            model.resolutionHeight,
+                            model.family,
+                            model.version));
+        }
+    }
+
     /** Keep metadata for retired Apple exports in backups, but omit them from model selection. */
     public ModelProperties[] modelsForUi() {
         return modelPathToProperties.values().stream()

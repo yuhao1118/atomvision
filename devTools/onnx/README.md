@@ -14,7 +14,7 @@ Open [PhotonVision](http://localhost:5800) and choose an Object Detection pipeli
 
 Use **Settings → Object Detection → Import Model** for a YOLOv8 or YOLO11 detection export. Choose a single `.onnx` file with static FP32 RGB input `[1,3,H,W]`, one FP32 output `[1,4+classes,N]`, all weights embedded and NMS disabled. Enter width, height and comma-separated labels in training order. Rectangular inputs are supported. Only import trusted models.
 
-Existing ONNX entries marked `COREML` or `OPENVINO` are read as `ONNX`. The file paths and labels are preserved. Old `.mlmodel` and `.mlpackage.zip` files are excluded from model selection. Export ONNX from the original training weights to use them here.
+Existing ONNX entries marked `COREML` or `OPENVINO` are read as `ONNX`. When you restore a PhotonVision model backup on another machine, ONNX entries are matched to files in the new models directory by filename. Local metadata takes priority over stale paths. Labels and nicknames travel with the backup. Old `.mlmodel` and `.mlpackage.zip` files are excluded from model selection. Export ONNX from the original training weights to use them here.
 
 ## Hardware
 

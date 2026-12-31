@@ -501,14 +501,12 @@ public class NeuralNetworkModelManager {
             logger.error("Error extracting models", e);
         }
 
-        // Combine with existing properties
-        ConfigProvider.getInstance()
-                .getConfig()
-                .setNeuralNetworkProperties(
-                        supportedProperties.sum(
-                                ConfigProvider.getInstance()
-                                        .getConfig()
-                                        .getNeuralNetworkProperties()));
+        var config = ConfigProvider.getInstance().getConfig();
+        var saved = config.getNeuralNetworkProperties();
+        if (supportedBackends.contains(Family.ONNX)) {
+            saved.relocateOnnxModels(modelsDirectory.toPath().toAbsolutePath());
+        }
+        config.setNeuralNetworkProperties(supportedProperties.sum(saved));
     }
 
     public boolean clearModels() {
