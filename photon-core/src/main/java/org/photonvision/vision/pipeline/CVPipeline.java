@@ -40,8 +40,7 @@ public abstract class CVPipeline<R extends CVPipelineResult, S extends CVPipelin
 
     private final FrameThresholdType thresholdType;
     private final ArrayDeque<CompletableFuture<Void>> pending = new ArrayDeque<>();
-    private final Object publicationLock = new Object();
-    private long generation;
+    private volatile long generation;
     private ExecutorService resultWorker;
 
     // So releaseable doesn't keep track of if we double-free something. so (ew) remember that here
@@ -96,149 +95,85 @@ public abstract class CVPipeline<R extends CVPipelineResult, S extends CVPipelin
         return result;
     }
 
-    /** A request owns exactly one input frame until its result is delivered or discarded. */
-    protected interface FrameRequest<T extends CVPipelineResult> extends Releasable {
-        T awaitResult();
-    }
-
-    /** Synchronous by default. A deeper stream uses one ordered completion worker. */
+    /** Opt into overlapping capture with processing. Only the ordered worker runs the pipeline. */
     protected int maxInFlightFrames() {
         return 1;
     }
 
-    /** By default do the existing pipeline work on the completion worker, not on capture. */
-    protected FrameRequest<R> startFrame(Frame frame, QuirkyCamera quirks) {
-        return new FrameRequest<>() {
-            private boolean delivered;
-
-            @Override
-            public R awaitResult() {
-                R result = run(frame, quirks);
-                delivered = true;
-                return result;
-            }
-
-            @Override
-            public void release() {
-                if (!delivered) frame.release();
-            }
-        };
-    }
-
-    /**
-     * Owns frame from entry. For asynchronous pipelines the completion callback runs in order on a
-     * single worker, including while the camera is waiting for its next frame. The caller must not
-     * change settings or release resources before discarding pending work.
-     */
+    /** Takes ownership of the frame, including on failure or cancellation. */
     public final synchronized void submitFrame(
             Frame frame, QuirkyCamera quirks, BiConsumer<R, Throwable> completion) {
-        int depth;
         try {
             if (released) throw new IllegalStateException("Pipeline use-after-free");
-            depth = maxInFlightFrames();
+            int depth = maxInFlightFrames();
+            if (depth > 1) {
+                while (!pending.isEmpty() && pending.peekFirst().isDone()) pending.removeFirst();
+                if (pending.size() >= depth) pending.removeFirst().join();
+                if (Thread.currentThread().isInterrupted()) {
+                    frame.release();
+                    return;
+                }
+                if (resultWorker == null) {
+                    resultWorker =
+                            Executors.newSingleThreadExecutor(
+                                    Thread.ofPlatform()
+                                            .daemon()
+                                            .name(getClass().getSimpleName() + " results")
+                                            .factory());
+                }
+                long submitted = generation;
+                pending.addLast(
+                        CompletableFuture.runAsync(
+                                        () -> processFrame(frame, quirks, submitted, completion),
+                                        resultWorker)
+                                .exceptionally(
+                                        error -> {
+                                            logger.error(
+                                                    "Unhandled streaming worker failure", error);
+                                            return null;
+                                        }));
+                return;
+            }
+            if (!pending.isEmpty()) discardPendingFrames();
         } catch (RuntimeException ex) {
             frame.release();
             completion.accept(null, ex);
             return;
         }
-        if (depth == 1) {
-            if (!pending.isEmpty()) discardPendingFrames();
-            if (resultWorker != null) {
-                resultWorker.shutdown();
-                resultWorker = null;
-            }
-            R result;
-            try {
-                result = run(frame, quirks);
-            } catch (RuntimeException ex) {
-                frame.release();
-                completion.accept(null, ex);
-                return;
-            }
-            completion.accept(result, null);
-            return;
-        }
-
-        FrameRequest<R> request = null;
-        try {
-            while (!pending.isEmpty() && pending.peekFirst().isDone()) {
-                pending.removeFirst().join();
-            }
-            if (pending.size() >= depth) pending.removeFirst().join();
-            if (Thread.currentThread().isInterrupted()) {
-                frame.release();
-                return;
-            }
-
-            request = startFrame(frame, quirks);
-            var submitted = request;
-            long submittedGeneration = generation;
-            if (resultWorker == null) {
-                resultWorker =
-                        Executors.newSingleThreadExecutor(
-                                Thread.ofPlatform()
-                                        .daemon()
-                                        .name(getClass().getSimpleName() + " results")
-                                        .factory());
-            }
-            pending.addLast(
-                    CompletableFuture.runAsync(
-                                    () -> complete(submitted, submittedGeneration, completion),
-                                    resultWorker)
-                            .exceptionally(
-                                    error -> {
-                                        logger.error("Unhandled streaming worker failure", error);
-                                        return null;
-                                    }));
-        } catch (RuntimeException ex) {
-            if (request != null) request.release();
-            else frame.release();
-            completion.accept(null, ex);
-        }
+        processFrame(frame, quirks, generation, completion);
     }
 
-    private void complete(
-            FrameRequest<R> request,
-            long submittedGeneration,
-            BiConsumer<R, Throwable> completion) {
-        R result;
-        try (request) {
-            synchronized (publicationLock) {
-                if (submittedGeneration != generation) return;
-            }
-            result = request.awaitResult();
-        } catch (RuntimeException ex) {
-            synchronized (publicationLock) {
-                if (submittedGeneration == generation) completion.accept(null, ex);
-            }
+    private void processFrame(
+            Frame frame, QuirkyCamera quirks, long submitted, BiConsumer<R, Throwable> completion) {
+        if (submitted != generation) {
+            frame.release();
             return;
         }
-        synchronized (publicationLock) {
-            if (submittedGeneration == generation) completion.accept(result, null);
-            else result.release();
+        R result;
+        try {
+            result = run(frame, quirks);
+        } catch (RuntimeException ex) {
+            frame.release();
+            if (submitted == generation) completion.accept(null, ex);
+            return;
         }
+        if (submitted == generation) completion.accept(result, null);
+        else result.release();
     }
 
     /**
-     * Invalidate the stream before changing its settings or switching pipelines. Finish releasing
-     * the old work before the native detector or camera configuration can be changed.
+     * Invalidate queued frames and join the current callback before switching or changing settings.
      */
     public final synchronized void discardPendingFrames() {
-        synchronized (publicationLock) {
-            generation++;
-        }
+        generation++;
         while (!pending.isEmpty()) pending.removeFirst().join();
     }
 
-    /** Stop the stream before any subclass releases native state. */
+    /** Asynchronous pipelines call this before releasing any native resources. */
     @Override
-    public final synchronized void release() {
-        if (released) return;
+    public synchronized void release() {
         discardPendingFrames();
         if (resultWorker != null) resultWorker.shutdown();
         released = true;
-        releaseResources();
     }
-
-    protected void releaseResources() {}
 }

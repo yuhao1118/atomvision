@@ -30,31 +30,24 @@ public class ObjectDetectionPipe
                 CVMat,
                 List<NeuralNetworkPipeResult>,
                 ObjectDetectionPipe.ObjectDetectionPipeParams> {
-    // Compile only the selected model. Compiling a default here can load a second, unused session.
+    // Compile only the selected model on first use.
     private ObjectDetector detector = NullModel.getInstance();
 
     @Override
     protected List<NeuralNetworkPipeResult> process(CVMat in) {
-        var selectedDetector = selectDetector(params.model());
+        // Check if the model has changed
+        if (detector.getModel() != params.model()) {
+            var next = params.model().load();
+            detector.release();
+            detector = next;
+        }
+
         Mat frame = in.getMat();
         if (frame.empty()) {
             return List.of();
         }
 
-        return selectedDetector.detect(frame, params.nms(), params.confidence());
-    }
-
-    public Model selectedModel() {
-        return detector.getModel();
-    }
-
-    public ObjectDetector selectDetector(Model model) {
-        if (detector.getModel() != model) {
-            var replacement = model.load();
-            detector.release();
-            detector = replacement;
-        }
-        return detector;
+        return detector.detect(in.getMat(), params.nms(), params.confidence());
     }
 
     @Override

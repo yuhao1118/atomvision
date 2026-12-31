@@ -150,28 +150,6 @@ final class OnnxObjectDetector implements ObjectDetector {
         return classes;
     }
 
-    /**
-     * The pipeline owns the Mat until completion or discard. Inference runs on its ordered worker.
-     */
-    @Override
-    public DetectionRequest submit(Mat image, double nms, double confidence) {
-        return new DetectionRequest() {
-            private boolean consumed;
-
-            @Override
-            public synchronized List<NeuralNetworkPipeResult> awaitResult() {
-                if (consumed) throw new IllegalStateException("Detection request already consumed");
-                consumed = true;
-                return detect(image, nms, confidence);
-            }
-
-            @Override
-            public synchronized void release() {
-                consumed = true;
-            }
-        };
-    }
-
     @Override
     public synchronized List<NeuralNetworkPipeResult> detect(
             Mat image, double nms, double confidence) {

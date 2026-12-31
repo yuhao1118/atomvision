@@ -31,7 +31,8 @@ const importVersion = ref<string | number>("");
 
 const importingModel = ref(false);
 const handleImport = async () => {
-  if (importModelFile.value === null || importingModel.value) return;
+  if (importModelFile.value === null) return;
+  if (importingModel.value) return;
 
   const formData = new FormData();
 

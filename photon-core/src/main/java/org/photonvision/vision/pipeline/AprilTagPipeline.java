@@ -201,7 +201,9 @@ public class AprilTagPipeline extends CVPipeline<CVPipelineResult, AprilTagPipel
     }
 
     @Override
-    protected void releaseResources() {
+    public synchronized void release() {
+        if (released) return;
+        super.release();
         umichDetectionPipe.release();
         arucoDetectionPipe.release();
         umichPoseEstimatorPipe.release();

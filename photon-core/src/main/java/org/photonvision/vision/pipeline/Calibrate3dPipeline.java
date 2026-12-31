@@ -448,12 +448,13 @@ public class Calibrate3dPipeline
     }
 
     @Override
-    protected void releaseResources() {
+    public void release() {
         foundCornersList.forEach(it -> it.release());
         foundCornersList.clear();
 
         findBoardCornersPipe.release();
         calibrate3dPipe.release();
         calculateFPSPipe.release();
+        super.release();
     }
 }

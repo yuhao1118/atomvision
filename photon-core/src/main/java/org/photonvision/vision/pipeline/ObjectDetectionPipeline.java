@@ -20,7 +20,6 @@ package org.photonvision.vision.pipeline;
 import java.util.List;
 import java.util.Optional;
 import org.photonvision.common.configuration.NeuralNetworkModelManager;
-import org.photonvision.vision.camera.QuirkyCamera;
 import org.photonvision.vision.frame.Frame;
 import org.photonvision.vision.frame.FrameThresholdType;
 import org.photonvision.vision.objects.Model;
@@ -101,64 +100,23 @@ public class ObjectDetectionPipeline
     }
 
     @Override
-    protected CVPipelineResult process(Frame frame, ObjectDetectionPipelineSettings settings) {
-        var result = objectDetectorPipe.run(frame.colorImage);
-        return finishFrame(
-                frame, result.output, objectDetectorPipe.getClassNames(), result.nanosElapsed);
-    }
-
-    @Override
     protected int maxInFlightFrames() {
         return selectedModel().maxInFlightFrames();
     }
 
     @Override
-    protected FrameRequest<CVPipelineResult> startFrame(Frame frame, QuirkyCamera quirks) {
-        var model = selectedModel();
-        if (objectDetectorPipe.selectedModel() != model) discardPendingFrames();
-        var detector = objectDetectorPipe.selectDetector(model);
-        long submitStart = System.nanoTime();
-        var inference =
-                detector.submit(frame.colorImage.getMat(), settings.nms, settings.confidence);
-        long submitNanos = System.nanoTime() - submitStart;
-        var names = detector.getClasses();
+    protected CVPipelineResult process(Frame frame, ObjectDetectionPipelineSettings settings) {
+        long sumPipeNanosElapsed = 0;
 
-        return new FrameRequest<>() {
-            private boolean delivered;
+        CVPipeResult<List<NeuralNetworkPipeResult>> neuralNetworkResult =
+                objectDetectorPipe.run(frame.colorImage);
+        sumPipeNanosElapsed += neuralNetworkResult.nanosElapsed;
 
-            @Override
-            public CVPipelineResult awaitResult() {
-                long waitStart = System.nanoTime();
-                var detections = inference.awaitResult();
-                long processingNanos = submitNanos + System.nanoTime() - waitStart;
+        var names = objectDetectorPipe.getClassNames();
 
-                // Only the completion worker mutates and runs the existing post-processing pipes.
-                setPipeParams(frame.frameStaticProperties, settings, quirks);
-                var result = finishFrame(frame, detections, names, processingNanos);
-                result.setImageCaptureTimestampNanos(frame.timestampNanos);
-                delivered = true;
-                return result;
-            }
-
-            @Override
-            public void release() {
-                try {
-                    inference.release();
-                } finally {
-                    if (!delivered) frame.release();
-                }
-            }
-        };
-    }
-
-    private CVPipelineResult finishFrame(
-            Frame frame,
-            List<NeuralNetworkPipeResult> detections,
-            List<String> names,
-            long sumPipeNanosElapsed) {
         frame.colorImage.getMat().copyTo(frame.processedImage.getMat());
 
-        var filterContoursResult = filterContoursPipe.run(detections);
+        var filterContoursResult = filterContoursPipe.run(neuralNetworkResult.output);
         sumPipeNanosElapsed += filterContoursResult.nanosElapsed;
 
         CVPipeResult<List<PotentialTarget>> sortContoursResult =
@@ -185,7 +143,9 @@ public class ObjectDetectionPipeline
     }
 
     @Override
-    protected void releaseResources() {
+    public synchronized void release() {
+        if (released) return;
+        super.release();
         calculateFPSPipe.release();
         objectDetectorPipe.release();
         sortContoursPipe.release();

@@ -222,7 +222,7 @@ public class ColoredShapePipeline
     }
 
     @Override
-    protected void releaseResources() {
+    public void release() {
         speckleRejectPipe.release();
         findContoursPipe.release();
         findPolygonPipe.release();
@@ -236,5 +236,6 @@ public class ColoredShapePipeline
         draw2dTargetsPipe.release();
         draw3dTargetsPipe.release();
         calculateFPSPipe.release();
+        super.release();
     }
 }
