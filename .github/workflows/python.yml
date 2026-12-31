@@ -1,7 +1,7 @@
 name: Build and Distribute PhotonLibPy
 
 permissions:
-  id-token: write  # IMPORTANT: this permission is mandatory for trusted publishing
+  contents: read
 
 on:
   push:
