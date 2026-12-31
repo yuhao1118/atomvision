@@ -1,7 +1,6 @@
 name: Photon API Documentation
 
 on:
-  # Run on pushes to main and pushed tags, and on pull requests against main, but ignore the docs folder
   push:
   pull_request:
 
@@ -9,11 +8,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 jobs:
   validation:
@@ -68,48 +64,3 @@ jobs:
       with:
         name: docs-java-cpp
         path: photon-docs/build/docs
-
-  publish_api_docs:
-    name: Publish API Docs
-    needs: [run_java_cpp_docs]
-    runs-on: ubuntu-26.04
-    steps:
-      # Download docs artifact
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: docs-*
-      - run: find .
-      - name: Publish Docs To Development
-        if: github.ref == 'refs/heads/main'
-        uses: up9cloud/action-rsync@v1.4
-        env:
-          HOST: ${{ secrets.WEBMASTER_SSH_HOST }}
-          USER: ${{ secrets.WEBMASTER_SSH_USERNAME }}
-          KEY: ${{secrets.WEBMASTER_SSH_KEY}}
-          TARGET: /var/www/html/photonvision-docs/development/
-      - name: Publish Docs To Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: up9cloud/action-rsync@v1.4
-        env:
-          HOST: ${{ secrets.WEBMASTER_SSH_HOST }}
-          USER: ${{ secrets.WEBMASTER_SSH_USERNAME }}
-          KEY: ${{ secrets.WEBMASTER_SSH_KEY }}
-          TARGET: /var/www/html/photonvision-docs/release/
-
-  publish_demo:
-      name: Publish PhotonClient Demo
-      needs: [build_demo]
-      runs-on: ubuntu-26.04
-      steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: built-demo
-      - run: find .
-      - name: Publish demo
-        if: github.ref == 'refs/heads/main'
-        uses: up9cloud/action-rsync@v1.4
-        env:
-          HOST: ${{ secrets.WEBMASTER_SSH_HOST }}
-          USER: ${{ secrets.WEBMASTER_SSH_USERNAME }}
-          KEY: ${{ secrets.WEBMASTER_SSH_KEY }}
-          TARGET: /var/www/html/photonvision-demo
