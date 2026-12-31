@@ -40,7 +40,7 @@ import org.photonvision.common.configuration.NeuralNetworkModelManager.Version;
 public class NeuralNetworkModelsSettings {
     /*
      * The properties of the model. This is used to determine which model to load.
-     * The family identifies the runtime. Several runtimes can use the same model format.
+     * The family identifies the model format. Hardware selection happens at load time.
      */
     @Json
     public record ModelProperties(
@@ -285,6 +285,18 @@ public class NeuralNetworkModelsSettings {
     @Json.Property("models")
     public ModelProperties[] getModels() {
         return modelPathToProperties.values().toArray(new ModelProperties[0]);
+    }
+
+    /** Keep metadata for retired Apple exports in backups, but omit them from model selection. */
+    public ModelProperties[] modelsForUi() {
+        return modelPathToProperties.values().stream()
+                .filter(
+                        model ->
+                                model.family() != Family.ONNX
+                                        || model.modelPath()
+                                                .toString()
+                                                .endsWith(Family.ONNX.extension()))
+                .toArray(ModelProperties[]::new);
     }
 
     /**

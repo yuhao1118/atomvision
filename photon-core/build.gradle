@@ -1,6 +1,8 @@
 apply plugin: 'org.photonvision.tools.WpilibTools'
 
 import java.nio.file.Path
+import java.security.MessageDigest
+import java.security.DigestInputStream
 
 ext.licenseFile = file("$rootDir/LICENSE")
 ext.externalLicensesFolder = file("$rootDir/ExternalLicenses")
@@ -18,21 +20,50 @@ def nativeTasks = wpilibTools.createExtractionTasks {
 
 nativeTasks.addToSourceSetResources(sourceSets.main)
 
-// Apple's model compiler is available in the SDK. Keep the bridge independent of WPILib and OpenCV.
-if (wpilibNativeName == "macarm64") {
-    def source = file("src/macarm64/native/NativeCoreML.m")
-    def library = layout.buildDirectory.file("native/coreml/libphoton_coreml.dylib")
-    def jni = new File(System.getProperty("java.home"), "include")
-    def compileCoreML = tasks.register("compileCoreML", Exec) {
-        inputs.file(source)
-        outputs.file(library)
-        commandLine "xcrun", "clang", "-arch", "arm64", "-dynamiclib", "-O2", "-fobjc-arc",
-                "-mmacosx-version-min=15.0", "-install_name", "@rpath/libphoton_coreml.dylib",
-                "-I$jni", "-I$jni/darwin", "-framework", "CoreML", "-framework", "Foundation",
-                "-framework", "CoreVideo", source, "-o", library.get().asFile
+// Intel ships a standalone EP for the standard ORT Java runtime. Repackage only its
+// Linux shared libraries for the normal PhotonVision native extraction and hash tasks.
+if (wpilibNativeName == "linuxx86-64") {
+    def pluginId = "intel.ml.onnxruntime.ep.openvino"
+    repositories.exclusiveContent {
+        forRepository {
+            project.repositories.ivy {
+                url = uri("https://api.nuget.org/v3-flatcontainer/")
+                patternLayout { artifact "[module]/[revision]/[module].[revision].[ext]" }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeModule("intel", pluginId) }
     }
+    def openvino = configurations.create("openvinoPlugin")
+    dependencies.add(openvino.name, "intel:${pluginId}:1.9.0@nupkg")
+    def plugin = openvino.elements.map { files ->
+        def archive = files.iterator().next().asFile
+        def hash = MessageDigest.getInstance("SHA-256")
+        archive.withInputStream { stream ->
+            new DigestInputStream(stream, hash).transferTo(OutputStream.nullOutputStream())
+        }
+        if (hash.digest().encodeHex().toString() != "e7ec0477afdece2407141bc6f1e8d7153aea864283c94614ea39b2c4f0e74880") {
+            throw new GradleException("Unexpected Intel OpenVINO EP package checksum")
+        }
+        zipTree(archive)
+    }
+    def packaged = tasks.register("openvinoNatives", Zip) {
+        archiveFileName = "openvino-linuxx86-64.zip"
+        entryCompression = ZipEntryCompression.STORED
+        from(plugin) {
+            include "runtimes/linux-x64/native/*.so*"
+            exclude "**/libonnxruntime_providers_openvino_plugin.so.*"
+            eachFile { path = "linux/x86-64/shared/$name" }
+            includeEmptyDirs = false
+        }
+    }
+    dependencies.add(nativeConfigName, files(packaged))
     processResources {
-        from(compileCoreML) { into "coreml/macarm64" }
+        from(plugin) {
+            include "runtimes/linux-x64/native/third-party-programs.txt"
+            eachFile { path = "openvino/third-party-programs.txt" }
+            includeEmptyDirs = false
+        }
     }
 }
 
@@ -58,9 +89,9 @@ dependencies {
     wpilibNatives wpilibTools.deps.wpilib("tunables")
     wpilibNatives wpilibTools.deps.wpilibOpenCv(openCVversion)
 
-    // Java backend is compiled everywhere; only the real macOS package ships the ORT runtime.
+    // Other targets retain their existing inference runtimes.
     def ort = "com.microsoft.onnxruntime:onnxruntime:1.32.0"
-    if (wpilibNativeName == "macarm64") {
+    if (wpilibNativeName in ["macarm64", "linuxx86-64"]) {
         implementation ort
     } else {
         compileOnly ort

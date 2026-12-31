@@ -17,6 +17,7 @@
 
 package org.photonvision.common.configuration;
 
+import io.avaje.jsonb.Json;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -39,9 +40,8 @@ import org.photonvision.common.hardware.Platform;
 import org.photonvision.common.logging.LogGroup;
 import org.photonvision.common.logging.Logger;
 import org.photonvision.tflite.TFLiteJNI.TFLiteSource;
-import org.photonvision.vision.objects.CoreMLModel;
 import org.photonvision.vision.objects.Model;
-import org.photonvision.vision.objects.OpenVinoModel;
+import org.photonvision.vision.objects.OnnxModel;
 import org.photonvision.vision.objects.RknnModel;
 import org.photonvision.vision.objects.TFLiteModel;
 
@@ -194,27 +194,12 @@ public class NeuralNetworkModelManager {
 
         nnProps.addModelProperties(
                 new ModelProperties(
-                        modelsDirectory
-                                .toPath()
-                                .toAbsolutePath()
-                                .resolve("yolov8n-coco-openvino.onnx"),
-                        "COCO YOLOv8n (OpenVINO)",
+                        modelsDirectory.toPath().toAbsolutePath().resolve("yolov8n-coco.onnx"),
+                        "COCO YOLOv8n (ONNX)",
                         cocoLabels,
                         640,
                         480,
-                        Family.OPENVINO,
-                        Version.YOLOV8));
-        nnProps.addModelProperties(
-                new ModelProperties(
-                        modelsDirectory
-                                .toPath()
-                                .toAbsolutePath()
-                                .resolve("yolov8n-coco-coreml.onnx"),
-                        "COCO YOLOv8n (Core ML)",
-                        cocoLabels,
-                        640,
-                        480,
-                        Family.COREML,
+                        Family.ONNX,
                         Version.YOLOV8));
         return nnProps;
     }
@@ -227,9 +212,9 @@ public class NeuralNetworkModelManager {
     private NeuralNetworkModelManager() {
         switch (Platform.getCurrentPlatform()) {
             case MACOS -> {
-                if (Platform.isAppleSilicon()) supportedBackends.add(Family.COREML);
+                if (Platform.isAppleSilicon()) supportedBackends.add(Family.ONNX);
             }
-            case LINUX_64 -> supportedBackends.add(Family.OPENVINO);
+            case LINUX_64 -> supportedBackends.add(Family.ONNX);
             case LINUX_QCS6490 -> supportedBackends.add(Family.RUBIK);
             case LINUX_RK3588_64 -> supportedBackends.add(Family.RKNN);
             default -> {
@@ -269,25 +254,27 @@ public class NeuralNetworkModelManager {
     private static final Logger logger =
             new Logger(NeuralNetworkModelManager.class, LogGroup.Config);
 
+    @Json
     public enum Family {
         RKNN(".rknn"),
         RUBIK(".tflite"),
-        OPENVINO(".onnx"),
-        COREML(".onnx", ".mlmodel", ".mlpackage.zip");
+        // Early desktop builds persisted a provider name with the model.
+        @Json.Alias({"COREML", "OPENVINO"})
+        ONNX(".onnx");
 
-        private final List<String> extensions;
+        private final String fileExtension;
 
-        Family(String... extensions) {
-            this.extensions = List.of(extensions);
+        Family(String fileExtension) {
+            this.fileExtension = fileExtension;
         }
 
-        /** Primary suffix used by the legacy RKNN filename migration. */
+        @Json.Value
+        public String format() {
+            return name();
+        }
+
         public String extension() {
-            return extensions.getFirst();
-        }
-
-        public Optional<String> extensionFor(String filename) {
-            return extensions.stream().filter(filename::endsWith).findFirst();
+            return fileExtension;
         }
     }
 
@@ -313,18 +300,17 @@ public class NeuralNetworkModelManager {
      */
     volatile Map<Family, ArrayList<Model>> models = Map.of();
 
-    /** Resolve the model format on this device. Multiple backends can accept the same ONNX file. */
+    /** Resolve the model format on this device. */
     public Optional<Family> backendForFile(String filename) {
         return supportedBackends.stream()
-                .filter(family -> family.extensionFor(filename).isPresent())
+                .filter(family -> filename.endsWith(family.extension()))
                 .findFirst();
     }
 
     /** Use the same model factory when validating uploads and discovering persisted models. */
     public static Model createModel(ModelProperties properties) {
         return switch (properties.family()) {
-            case COREML -> new CoreMLModel(properties);
-            case OPENVINO -> new OpenVinoModel(properties);
+            case ONNX -> new OnnxModel(properties);
             case RKNN -> new RknnModel(properties);
             case RUBIK -> new TFLiteModel(properties, TFLiteSource.RUBIK);
         };

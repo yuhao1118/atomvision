@@ -23,14 +23,13 @@ import org.photonvision.common.configuration.NeuralNetworkModelManager.Family;
 import org.photonvision.common.configuration.NeuralNetworkModelManager.Version;
 import org.photonvision.common.configuration.NeuralNetworkModelsSettings.ModelProperties;
 
-/** A YOLO detector exported to ONNX or directly to Apple Core ML. */
-public record CoreMLModel(ModelProperties properties) implements Model {
-    public CoreMLModel {
-        if (properties.family() != Family.COREML
-                || Family.COREML.extensionFor(properties.modelPath().toString()).isEmpty()
+/** A YOLO detector exported to ONNX. */
+public record OnnxModel(ModelProperties properties) implements Model {
+    public OnnxModel {
+        if (properties.family() != Family.ONNX
+                || !properties.modelPath().toString().endsWith(Family.ONNX.extension())
                 || !Files.isRegularFile(properties.modelPath())) {
-            throw new IllegalArgumentException(
-                    "Choose a single ONNX, .mlmodel or .mlpackage.zip file");
+            throw new IllegalArgumentException("Choose a single .onnx file");
         }
         if (properties.resolutionWidth() <= 0
                 || properties.resolutionHeight() <= 0
@@ -56,18 +55,15 @@ public record CoreMLModel(ModelProperties properties) implements Model {
 
     @Override
     public int maxInFlightFrames() {
-        return Boolean.parseBoolean(System.getProperty("photonvision.coreml.async", "true"))
-                ? 2
-                : 1;
+        return Boolean.parseBoolean(System.getProperty("photonvision.onnx.async", "true")) ? 2 : 1;
     }
 
     @Override
     public ObjectDetector load() {
         try {
-            return new CoreMLObjectDetector(this);
+            return new OnnxObjectDetector(this);
         } catch (LinkageError e) {
-            throw new IllegalStateException(
-                    "This package cannot load the selected Core ML runtime", e);
+            throw new IllegalStateException("Could not load ONNX Runtime", e);
         }
     }
 
@@ -83,6 +79,6 @@ public record CoreMLModel(ModelProperties properties) implements Model {
 
     @Override
     public Family getFamily() {
-        return Family.COREML;
+        return Family.ONNX;
     }
 }

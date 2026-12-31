@@ -4,7 +4,7 @@
 
 PhotonVision is the free, fast, and easy-to-use computer vision solution for the *FIRST* Robotics Competition. You can read an overview of our features [on our website](https://photonvision.org). You can find our comprehensive documentation [here](https://docs.photonvision.org).
 
-For Apple Silicon object detection on this branch, see the [Core ML build, model import and verification guide](devTools/coreml/README.md).
+For ONNX object detection on Apple Silicon and Linux x86-64, see the [build, model import and verification guide](devTools/onnx/README.md).
 
 The latest release of platform-specific jars and images is found [here](https://github.com/PhotonVision/photonvision/releases).
 

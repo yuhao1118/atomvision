@@ -21,8 +21,6 @@ import ai.onnxruntime.OnnxJavaType;
 import ai.onnxruntime.OnnxTensor;
 import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtException;
-import ai.onnxruntime.OrtLoggingLevel;
-import ai.onnxruntime.OrtProvider;
 import ai.onnxruntime.OrtSession;
 import ai.onnxruntime.TensorInfo;
 import java.io.IOException;
@@ -30,13 +28,10 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfFloat;
@@ -52,13 +47,18 @@ import org.photonvision.common.logging.Logger;
 import org.photonvision.vision.pipe.impl.NeuralNetworkPipeResult;
 
 /** Runs static FP32 ONNX models with ORT and applies class-aware NMS in OpenCV. */
-final class OnnxCoreML implements CoreMLObjectDetector.Engine {
-    private static final Logger logger = new Logger(OnnxCoreML.class, LogGroup.VisionModule);
+final class OnnxObjectDetector implements ObjectDetector {
+    private static final Logger logger =
+            new Logger(OnnxObjectDetector.class, LogGroup.VisionModule);
 
+    private final OnnxModel model;
+    private final List<String> classes;
+    private final Mat letterboxed = new Mat();
+    private final Size inputSize;
     private final int classCount;
     private final Image2BlobParams blobParams;
     private final OrtSession.SessionOptions options = new OrtSession.SessionOptions();
-    private final String profile = System.getProperty("photonvision.coreml.profile", "");
+    private final String profile = System.getProperty("photonvision.onnx.profile", "");
     private final int anchors;
     private final FloatBuffer rows;
     private final Map<String, OnnxTensor> inputs;
@@ -71,17 +71,19 @@ final class OnnxCoreML implements CoreMLObjectDetector.Engine {
     private OnnxTensor outputTensor;
     private boolean closed;
 
-    OnnxCoreML(CoreMLModel model) {
+    OnnxObjectDetector(OnnxModel model) {
+        this.model = model;
         var props = model.getProperties();
-        classCount = props.labels().size();
+        classes = List.copyOf(props.labels());
+        classCount = classes.size();
         int width = props.resolutionWidth();
         int height = props.resolutionHeight();
-        var inputSize = new Size(width, height);
+        inputSize = new Size(width, height);
         blobParams = new Image2BlobParams(Scalar.all(1.0 / 255), inputSize, Scalar.all(0), true);
         long[] inputShape = {1, 3, height, width};
         try {
             var environment = OrtEnvironment.getEnvironment();
-            String backend = configureSession();
+            String backend = OnnxProvider.configure(environment, options, profile);
             // No filesystem base path for resolving external ONNX weights.
             session = environment.createSession(Files.readAllBytes(model.getPath()), options);
             var inputInfo = session.getInputInfo();
@@ -138,52 +140,50 @@ final class OnnxCoreML implements CoreMLObjectDetector.Engine {
                 .order(ByteOrder.nativeOrder());
     }
 
-    private String configureSession() throws OrtException, IOException {
-        options.setIntraOpNumThreads(2);
-        if (!profile.isBlank()) {
-            Files.createDirectories(Path.of(profile).toAbsolutePath().getParent());
-            options.setSessionLogLevel(OrtLoggingLevel.ORT_LOGGING_LEVEL_VERBOSE);
-            options.setSessionLogVerbosityLevel(1);
-            options.enableProfiling(profile);
-        }
-        if (Boolean.getBoolean("photonvision.coreml.cpuReference")) {
-            return "ONNX Runtime CPU reference (Core ML disabled)";
-        }
-        if (!OrtEnvironment.getAvailableProviders().contains(OrtProvider.CORE_ML)) {
-            throw new IllegalArgumentException("ONNX Runtime Core ML provider is unavailable");
-        }
-        String units = System.getProperty("photonvision.coreml.computeUnits", "ALL");
-        String format = System.getProperty("photonvision.coreml.modelFormat", "NeuralNetwork");
-        if (!Set.of("ALL", "CPUOnly", "CPUAndGPU", "CPUAndNeuralEngine").contains(units)
-                || !Set.of("NeuralNetwork", "MLProgram").contains(format)) {
-            throw new IllegalArgumentException(
-                    "Invalid Core ML configuration: " + format + ", " + units);
-        }
-        var provider = new HashMap<String, String>();
-        provider.put("ModelFormat", format);
-        provider.put("MLComputeUnits", units);
-        provider.put("RequireStaticInputShapes", "1");
-        if (!profile.isBlank()) {
-            // The NeuralNetwork format needs a separate MLComputePlan inspection. Never reuse
-            // ORT's path-based cache across uploads with the same filename or I/O signature.
-            var prefix = Path.of(profile).toAbsolutePath();
-            var directory =
-                    Files.createTempDirectory(
-                            prefix.getParent(), prefix.getFileName() + "-models-");
-            provider.put("ModelCacheDirectory", directory.toString());
-            provider.put("ProfileComputePlan", "1");
-            logger.info("Core ML models for compute plan inspection: " + directory);
-        }
-        options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT);
-        options.addCoreML(provider);
-        return "ONNX Runtime Core ML EP (" + format + ", " + units + ", CPU fallback available)";
+    @Override
+    public OnnxModel getModel() {
+        return model;
     }
 
     @Override
-    public List<NeuralNetworkPipeResult> infer(Mat letterboxed, double nms, double confidence) {
+    public List<String> getClasses() {
+        return classes;
+    }
+
+    /**
+     * The pipeline owns the Mat until completion or discard. Inference runs on its ordered worker.
+     */
+    @Override
+    public DetectionRequest submit(Mat image, double nms, double confidence) {
+        return new DetectionRequest() {
+            private boolean consumed;
+
+            @Override
+            public synchronized List<NeuralNetworkPipeResult> awaitResult() {
+                if (consumed) throw new IllegalStateException("Detection request already consumed");
+                consumed = true;
+                return detect(image, nms, confidence);
+            }
+
+            @Override
+            public synchronized void release() {
+                consumed = true;
+            }
+        };
+    }
+
+    @Override
+    public synchronized List<NeuralNetworkPipeResult> detect(
+            Mat image, double nms, double confidence) {
+        if (closed) throw new IllegalStateException("Detector already released");
+        if (image.empty()) return List.of();
+        if (image.type() != CvType.CV_8UC3) {
+            throw new IllegalArgumentException("Expected an 8-bit three-channel BGR frame");
+        }
+        var transform = Letterbox.letterbox(image, letterboxed, inputSize, Scalar.all(114));
         Dnn.blobFromImageWithParams(letterboxed, blob, blobParams);
         try (var result = session.run(inputs, outputs)) {
-            return decode(rows, (float) nms, (float) confidence);
+            return transform.resizeDetections(decode(rows, (float) nms, (float) confidence));
         } catch (OrtException ex) {
             throw new IllegalStateException("ONNX Runtime inference failed", ex);
         }
@@ -245,6 +245,7 @@ final class OnnxCoreML implements CoreMLObjectDetector.Engine {
         closed = true;
         if (inputTensor != null) inputTensor.close();
         if (outputTensor != null) outputTensor.close();
+        letterboxed.release();
         if (blob != null) blob.release();
         if (session != null && !profile.isBlank()) {
             try {

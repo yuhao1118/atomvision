@@ -34,8 +34,8 @@ jar {
     from file("$rootDir/LICENSE")
 }
 
-if (wpilibNativeName == "macarm64") {
-    sourceSets.main.resources.srcDir "src/macarm64/resources"
+if (wpilibNativeName in ["macarm64", "linuxx86-64"]) {
+    sourceSets.main.resources.srcDir "src/onnx/resources"
 }
 
 shadowJar {
@@ -48,11 +48,10 @@ shadowJar {
         project.configurations.runtimeClasspath
     ]
     mergeServiceFiles()
-    if (wpilibNativeName == "macarm64") {
-        // Keep only the Apple Silicon ORT libraries and the model this device can use.
-        exclude 'ai/onnxruntime/native/linux-*/**'
-        exclude 'ai/onnxruntime/native/win-*/**'
+    if (wpilibNativeName in ["macarm64", "linuxx86-64"]) {
+        exclude 'ai/onnxruntime/native/win-*/**', 'ai/onnxruntime/native/linux-aarch64/**'
         exclude 'ai/onnxruntime/native/**/*.dSYM/**'
+        exclude wpilibNativeName == "macarm64" ? 'ai/onnxruntime/native/linux-*/**' : 'ai/onnxruntime/native/osx-*/**'
         exclude 'models/*.rknn', 'models/*.tflite'
     }
     // SQLite natives that we don't use

@@ -711,7 +711,7 @@ public class RequestHandler {
                 return;
             }
             var family = backend.get();
-            String extension = family.extensionFor(filename).orElseThrow();
+            String extension = family.extension();
             var config = ConfigProvider.getInstance();
             Path modelsDir = config.getModelsDirectory().toPath().toAbsolutePath().normalize();
             Path modelPath = modelsDir.resolve(filename).normalize();
