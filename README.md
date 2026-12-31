@@ -18,7 +18,7 @@ Install JDK 25 and download the JAR for your platform from [Atom Vision releases
 Run this command in the download directory, replacing `<file.jar>` with the downloaded filename.
 
 ```sh
-java --enable-native-access=ALL-UNNAMED -jar "<file.jar>"
+java -jar "<file.jar>"
 ```
 
 Open [Atom Vision](http://localhost:5800) and try the bundled detector at 0.25 confidence. To import a custom model, go to **Settings → Object Detection**. Use a static FP32 YOLOv8 or YOLO11 detection model exported to ONNX without embedded NMS.
