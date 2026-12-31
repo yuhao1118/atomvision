@@ -2,6 +2,10 @@ cppHeaderFileInclude {
   \.h$
 }
 
+modifiableFileExclude {
+  photon-server/src/onnx/resources/models/.*\.onnx$
+}
+
 generatedFileExclude {
   photon-lib/py/photonlibpy/generated/
   photon-targeting/src/generated/

@@ -161,7 +161,6 @@ public abstract class CVPipeline<R extends CVPipelineResult, S extends CVPipelin
 
         FrameRequest<R> request = null;
         try {
-
             while (!pending.isEmpty() && pending.peekFirst().isDone()) {
                 pending.removeFirst().join();
             }
