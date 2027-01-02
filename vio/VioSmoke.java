@@ -16,7 +16,11 @@
  */
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Random;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.imgcodecs.Imgcodecs;
@@ -32,12 +36,6 @@ import org.photonvision.vision.processes.PipelineManager;
 import org.photonvision.vision.processes.VisionModule;
 import org.photonvision.vision.vio.VioService;
 import org.wpilib.networktables.NetworkTablesJNI;
-
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.Random;
 
 /** Run from a disposable directory against the packaged server JAR, as in README.md. */
 public class VioSmoke {
