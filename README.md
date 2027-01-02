@@ -39,6 +39,10 @@ MACOSX_DEPLOYMENT_TARGET=15.0 ./gradlew photon-targeting:jar photon-server:shado
 
 The JAR is in `photon-server/build/libs/`. See the [PhotonVision documentation](https://docs.photonvision.org/) for camera setup and robot integration.
 
+## Optional stereo odometry
+
+[Experimental OTTER VIO](vio/README.md) runs on Linux x86-64 with a calibrated stereo pair and optional IMU. It builds separately and stays off unless explicitly configured.
+
 ## License and attribution
 
 Atom Vision retains PhotonVision’s [GNU General Public License](LICENSE), version 3 or later. Copyright in the original code remains with Photon Vision and its [contributors](https://github.com/PhotonVision/photonvision/graphs/contributors).
