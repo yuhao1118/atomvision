@@ -18,6 +18,7 @@
 package org.photonvision.vision.processes;
 
 import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.photonvision.common.configuration.CameraConfiguration;
 import org.photonvision.common.dataflow.CVPipelineResultConsumer;
 import org.photonvision.common.logging.LogGroup;
@@ -27,7 +28,9 @@ import org.photonvision.common.logging.Logger;
 public class VisionModuleManager implements AutoCloseable {
     private final Logger logger = new Logger(VisionModuleManager.class, LogGroup.VisionModule);
 
-    private final List<VisionModule> visionModules = new ArrayList<>();
+    // A camera runner can stream the UI configuration while the next camera is registering.
+    // Copy on rare add/remove operations so each traversal sees a stable list of cameras.
+    private final List<VisionModule> visionModules = new CopyOnWriteArrayList<>();
 
     VisionModuleManager() {}
 

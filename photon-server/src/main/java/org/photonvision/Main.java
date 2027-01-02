@@ -55,6 +55,7 @@ import org.photonvision.vision.pipeline.CVPipelineSettings;
 import org.photonvision.vision.pipeline.PipelineProfiler;
 import org.photonvision.vision.processes.VisionSourceManager;
 import org.photonvision.vision.target.TargetModel;
+import org.photonvision.vision.vio.VioService;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.math.geometry.Rotation2d;
 import picocli.CommandLine;
@@ -315,6 +316,8 @@ public class Main implements Callable<Integer> {
             logger.info("PhotonVision base functionality loaded -- smoketest complete");
             return 0;
         }
+
+        VioService.startIfConfigured();
 
         logger.debug("Loading SystemMonitor...");
         SystemMonitor.getInstance().logSystemInformation();

@@ -42,6 +42,7 @@ import org.photonvision.vision.pipeline.AprilTagPipelineSettings;
 import org.photonvision.vision.pipeline.CVPipeline;
 import org.photonvision.vision.pipeline.FiducialAlgorithm;
 import org.photonvision.vision.pipeline.result.CVPipelineResult;
+import org.photonvision.vision.vio.VioService;
 
 /**
  * VisionRunner has a frame supplier, a pipeline supplier, and a result consumer; it must be closed
@@ -276,6 +277,8 @@ public class VisionRunner implements AutoCloseable {
                     continue;
                 }
 
+                VioService.offer(
+                        cameraUniqueName, frame, pipeline.getSettings().inputImageRotationMode);
                 waitUntilNextTick(start);
                 if (Thread.currentThread().isInterrupted()) {
                     frame.release();
