@@ -18,6 +18,7 @@
 // Links OTTER's unmodified vio-core, including NAPA by Zachary Wilson
 // (GPL-3.0-only). See README.md and build/src/ExternalLicenses/NAPA-License.
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
@@ -102,6 +103,34 @@ void FeedImu(vio::LiveVio& estimator, int64_t stamp, int64_t offset) {
     estimator.AddImu(sample);
   }
 }
+
+// LiveVio can report "running" before the first PnP solve, while coasting
+// on the IMU or immediately after a reset. Preserve its diagnostics and make
+// the minimum checks for a time-aligned observation explicit.
+void Quality(wpi::json& result, int64_t offset, bool inertial, bool covered) {
+  int64_t robotTime = 0;
+  const bool synced =
+      offset != kNoSync &&
+      !__builtin_add_overflow(result.at("timestampNs").get<int64_t>(), offset,
+                              &robotTime) &&
+      robotTime > 0;
+  result["timeSyncValid"] = synced;
+  if (synced) result["robotTimestampNs"] = robotTime;
+  if (inertial) result["imuCoversFrame"] = covered;
+  if (!result.contains("voLost")) result["voLost"] = true;
+
+  const auto numbers = [&](const char* key, size_t count) {
+    if (!result.contains(key)) return false;
+    const auto& values = result.at(key);
+    return values.is_array() && values.size() == count &&
+           std::all_of(values.begin(), values.end(),
+                       [](const wpi::json& x) { return x.is_number(); });
+  };
+  result["fusionReady"] =
+      synced && (!inertial || covered) && result.at("status") == "running" &&
+      !result.at("voLost").get<bool>() && result.value("inliers", 0) > 0 &&
+      numbers("pose", 7) && numbers("stdDevs3d", 6);
+}
 }  // namespace
 
 int main(int argc, char** argv) try {
@@ -119,6 +148,7 @@ int main(int argc, char** argv) try {
         "expected matching camera sizes up to 4096x4096");
   }
   vio::LiveVio estimator(config.dump());
+  const bool inertial = config.at("mode") == "vio";
   cv::Mat left(height, width, CV_8UC1), right(height, width, CV_8UC1);
   std::cout << "AV1 " << config.at("mode").get<std::string>() << " " << width
             << " " << height << std::endl;
@@ -131,13 +161,9 @@ int main(int argc, char** argv) try {
     FeedImu(estimator, stamp, offset);
     Read(left.data, left.total());
     Read(right.data, right.total());
+    const bool covered = offset != kNoSync && estimator.Ready(stamp);
     auto result = wpi::json::parse(estimator.Process(stamp, left, right));
-    int64_t robotTime;
-    if (offset != kNoSync &&
-        !__builtin_add_overflow(result.at("timestampNs").get<int64_t>(), offset,
-                                &robotTime)) {
-      result["robotTimestampNs"] = robotTime;
-    }
+    Quality(result, offset, inertial, covered);
     std::cout << result.dump() << std::endl;
   }
   return 0;

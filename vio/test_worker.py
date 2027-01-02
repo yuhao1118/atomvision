@@ -3,6 +3,7 @@
 
 import json
 import math
+import os
 import random
 import struct
 import subprocess
@@ -11,7 +12,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-WORKER = ROOT / "build/atom-vio"
+WORKER = Path(os.getenv("ATOM_VIO_WORKER", ROOT / "build/atom-vio")).resolve()
 CONFIG = json.loads((ROOT / "example.json").read_text())
 TEXTURE = random.Random(9).randbytes(320 * 240 + 64)
 OFFSET_NS = 5_000_000_000
@@ -57,6 +58,10 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(track[-1]["status"], "running")
         self.assertFalse(track[-1]["onField"])
         self.assertGreater(track[-1]["inliers"], 20)
+        self.assertFalse(track[0]["fusionReady"])
+        self.assertTrue(track[-1]["fusionReady"])
+        self.assertTrue(track[-1]["timeSyncValid"])
+        self.assertFalse(track[-1]["voLost"])
         self.assertAlmostEqual(track[-1]["pose"][1], -0.144, delta=0.02)
 
     def test_imu_startup_offset_and_loss(self):
@@ -76,14 +81,49 @@ class WorkerTest(unittest.TestCase):
             ],
         )
         self.assertEqual(waiting["status"], "waitingForImu")
+        self.assertFalse(waiting["timeSyncValid"])
+        self.assertTrue(waiting["voLost"])
+        self.assertFalse(waiting["fusionReady"])
         self.assertNotIn("robotTimestampNs", waiting)
         for pose in (first, second):
             self.assertEqual(pose["status"], "running")
             self.assertEqual(pose["robotTimestampNs"] - pose["timestampNs"], OFFSET_NS)
             self.assertTrue(all(map(math.isfinite, pose["pose"] + pose["stdDevs3d"])))
         self.assertGreater(second["withDepth"], 20)
+        self.assertTrue(second["imuCoversFrame"])
+        self.assertTrue(second["fusionReady"])
         self.assertEqual(lost["status"], "waitingForImu")
+        self.assertTrue(lost["timeSyncValid"])
+        self.assertFalse(lost["imuCoversFrame"])
+        self.assertFalse(lost["fusionReady"])
         self.assertNotIn("pose", lost)
+
+    def test_clock_loss_during_tracking_and_late_imu(self):
+        samples = b"".join(imu(t) for t in range(750_000_000, 1_000_000_001, 2_500_000))
+        _, late, unsynced = self.replay(
+            "vio",
+            [
+                packet(1_000_000_000, samples=samples),
+                packet(1_040_000_000),
+                packet(1_080_000_000, offset=-(2**63)),
+            ],
+        )
+        self.assertTrue(late["timeSyncValid"])
+        self.assertFalse(late["imuCoversFrame"])
+        self.assertFalse(late["fusionReady"])
+        self.assertFalse(unsynced["timeSyncValid"])
+        self.assertFalse(unsynced["fusionReady"])
+        self.assertNotIn("robotTimestampNs", unsynced)
+
+    def test_invalid_robot_time_is_not_published(self):
+        for offset in (-(2**63), 2**63 - 1, -2_000_000_000):
+            _, state = self.replay(
+                "vo", [packet(1_000_000_000), packet(1_040_000_000, offset=offset)]
+            )
+            self.assertGreater(state["inliers"], 0)
+            self.assertFalse(state["timeSyncValid"])
+            self.assertFalse(state["fusionReady"])
+            self.assertNotIn("robotTimestampNs", state)
 
     def test_gyro_drives_yaw_during_short_visual_dropout(self):
         # No visual features. After levelling, turn for 200 ms at +/- 1 rad/s.
@@ -102,6 +142,8 @@ class WorkerTest(unittest.TestCase):
                 start = stamp + 2_500_000
             state = self.replay("vio", packets)[-1]
             self.assertTrue(state["voLost"])
+            self.assertTrue(state["timeSyncValid"])
+            self.assertFalse(state["fusionReady"])
             qw, _, _, qz = state["pose"][3:]
             self.assertAlmostEqual(2 * math.atan2(qz, qw), 0.2 * rate, delta=0.01)
 
