@@ -3,29 +3,29 @@
 core := build/src/vio-core
 native := $(core)/src/main/native
 napa := $(core)/third_party/napa
-libs := linux/x86-64/shared
+libs := lib
 sources := Estimator StereoConfig StereoOdometry backend/InertialWindow backend/SlidingWindowBA \
   calib/CameraImuCalibration calib/LevelCalibration calib/RigCalibrator frontend/DisparityCalibrator \
   frontend/FeatureTracker frontend/PatchFlow frontend/StereoMatcher frontend/XFeat fusion/Eskf \
   fusion/PoseFilter fusion/VisionMeasurement imu/Imu live/LiveVio map/KeyframeMap motion/PnpMotion \
   replay/StereoRectifier tags/NapaDetector tags/TagLocalizer transport/ImuTransport
 objects := $(addprefix build/obj/,$(addsuffix .o,$(sources))) build/obj/napa.o
-CPPFLAGS += -DNAPA_STATIC -DNDEBUG -I$(native)/include -I$(napa) -isystem build/include -MMD -MP
-CXXFLAGS += -std=c++20 -O2 -pthread
+CPPFLAGS += -Icompat -DNAPA_STATIC -DNDEBUG -I$(native)/include -I$(napa) -isystem build/headers -MMD -MP
+CXXFLAGS += -std=c++23 -O2 -pthread
 opencv := core imgproc features2d calib3d video
 
 build/atom-vio: build/worker.o $(objects)
 	$(CXX) -pthread $^ -o $@ -Lbuild/$(libs) -Wl,-rpath,'$$ORIGIN/$(libs)' \
-	    -lwpimath -lapriltag -lwpiutil $(foreach lib,$(opencv),-l:libopencv_$(lib).so.4.10)
+	    -lapriltag -lwpiutil $(foreach lib,$(opencv),-l:libopencv_$(lib).so.413)
 
-build/worker.o: worker.cpp
+build/worker.o: worker.cpp Makefile deps.sha256
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
-build/obj/napa.o: $(napa)/napa_core.c
+build/obj/napa.o: $(napa)/napa_core.c Makefile deps.sha256
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) -O3 -std=gnu99 -fno-wrapv -ffp-contract=off -c $< -o $@
 
-build/obj/%.o: $(native)/cpp/%.cpp
+build/obj/%.o: $(native)/cpp/%.cpp Makefile deps.sha256
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
