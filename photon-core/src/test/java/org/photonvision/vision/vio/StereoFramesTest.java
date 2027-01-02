@@ -93,6 +93,15 @@ class StereoFramesTest {
     }
 
     @Test
+    void rejectsInvalidOrStaleTimeSync() {
+        assertEquals(0, VioService.checkedOffset(0, 0));
+        assertEquals(-5, VioService.checkedOffset(3_000_000_000L, -5));
+        assertEquals(Long.MIN_VALUE, VioService.checkedOffset(3_000_000_001L, 5));
+        assertEquals(Long.MIN_VALUE, VioService.checkedOffset(Long.MAX_VALUE, 5));
+        assertEquals(Long.MIN_VALUE, VioService.checkedOffset(-1, 5));
+    }
+
+    @Test
     void rejectsInvalidRigAndMissingExecutable() {
         assertThrows(IllegalArgumentException.class, () -> new StereoFrames("L", "L", 1, 1, 3));
         assertThrows(IllegalArgumentException.class, () -> new StereoFrames("L", "R", 1, 1, -1));

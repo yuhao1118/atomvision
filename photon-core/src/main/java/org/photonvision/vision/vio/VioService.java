@@ -68,13 +68,18 @@ public final class VioService {
                                                         PREFIX + "maxSkewNs", "3000000")),
                                         manager.getNTInst(),
                                         () ->
-                                                manager.getTimeSinceLastPong() <= 3_000_000_000L
-                                                        ? manager.getOffset()
-                                                        : Long.MIN_VALUE);
+                                                checkedOffset(
+                                                        manager.getTimeSinceLastPong(),
+                                                        manager.getOffset()));
                             } catch (Exception | LinkageError e) {
                                 logger.error("VIO disabled", e);
                             }
                         });
+    }
+
+    static long checkedOffset(long pongAgeNs, long offsetNs) {
+        // No reply yet is Long.MAX_VALUE. A future pong is also unusable.
+        return pongAgeNs >= 0 && pongAgeNs <= 3_000_000_000L ? offsetNs : Long.MIN_VALUE;
     }
 
     /** Called before the pipeline takes ownership. Never retain a Frame or wait for IPC here. */
@@ -152,7 +157,9 @@ public final class VioService {
                     var pair = pairer.poll(500);
                     if (!child.isAlive()) throw new IOException("VIO worker exited");
                     if (pair == null) {
-                        result.set("{\"status\":\"waitingForFrames\"}");
+                        result.set(
+                                "{\"status\":\"waitingForFrames\",\"voLost\":true,"
+                                        + "\"timeSyncValid\":false,\"fusionReady\":false}");
                         continue;
                     }
                     var timeout = watchdog.schedule(stop, 5, TimeUnit.SECONDS);

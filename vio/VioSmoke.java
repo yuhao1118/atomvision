@@ -16,11 +16,7 @@
  */
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.Random;
+
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.imgcodecs.Imgcodecs;
@@ -36,6 +32,12 @@ import org.photonvision.vision.processes.PipelineManager;
 import org.photonvision.vision.processes.VisionModule;
 import org.photonvision.vision.vio.VioService;
 import org.wpilib.networktables.NetworkTablesJNI;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Random;
 
 /** Run from a disposable directory against the packaged server JAR, as in README.md. */
 public class VioSmoke {
@@ -76,6 +78,18 @@ public class VioSmoke {
         System.setProperty("atomvision.vio.maxSkewNs", "90000000");
         VioService.startIfConfigured();
         var mapper = new ObjectMapper();
+        try (var result = nt.getStringTopic("/atomvision/vio/result").subscribe("{}")) {
+            long until = System.nanoTime() + 12_000_000_000L;
+            while (System.nanoTime() < until && result.get().equals("{}")) Thread.sleep(20);
+            var waiting = mapper.readTree(result.get());
+            if (!waiting.path("status").asText().equals("waitingForFrames")
+                    || !waiting.path("voLost").asBoolean()
+                    || waiting.path("timeSyncValid").asBoolean(true)
+                    || waiting.path("fusionReady").asBoolean(true)) {
+                throw new AssertionError(
+                        "Expected no usable observation before cameras: " + waiting);
+            }
+        }
         try (var result = nt.getStringTopic("/atomvision/vio/result").subscribe("{}");
                 var imu = nt.getRawTopic("/photonvision/vio/imu").publish("raw");
                 var leftHeartbeat =
@@ -105,6 +119,10 @@ public class VioSmoke {
                     }
                     imu.set(batch.array());
                     if (status.equals("running")
+                            && state.path("timeSyncValid").asBoolean()
+                            && !state.path("voLost").asBoolean(true)
+                            && state.path("imuCoversFrame").asBoolean()
+                            && state.path("fusionReady").asBoolean()
                             && state.path("inliers").asInt() > 0
                             && state.path("withDepth").asInt() > 0
                             && state.path("pose").size() == 7
