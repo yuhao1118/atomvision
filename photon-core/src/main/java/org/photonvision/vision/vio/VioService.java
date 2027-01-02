@@ -22,6 +22,7 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
 import org.photonvision.common.dataflow.networktables.NetworkTablesManager;
 import org.photonvision.common.logging.LogGroup;
@@ -102,11 +103,21 @@ public final class VioService {
                         .redirectError(ProcessBuilder.Redirect.INHERIT)
                         .start();
         Runnable stop = () -> child.toHandle().destroyForcibly();
-        var hook = new Thread(stop);
-        Runtime.getRuntime().addShutdownHook(hook);
+        var shuttingDown = new AtomicBoolean();
+        var hook =
+                new Thread(
+                        () -> {
+                            shuttingDown.set(true);
+                            stop.run();
+                        });
         try (var watchdog = new ScheduledThreadPoolExecutor(1, Thread.ofVirtual().factory());
                 var reader = child.inputReader();
                 var writer = new DataOutputStream(child.getOutputStream())) {
+            try {
+                Runtime.getRuntime().addShutdownHook(hook);
+            } catch (IllegalStateException exiting) {
+                return; // Shutdown began while starting the child.
+            }
             watchdog.setRemoveOnCancelPolicy(true);
             watchdog.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
             var startup = watchdog.schedule(stop, 10, TimeUnit.SECONDS);
@@ -151,10 +162,17 @@ public final class VioService {
                     result.set(line);
                 }
             }
+        } catch (IOException e) {
+            // EOF or a broken pipe is expected when the shutdown hook terminates the worker.
+            if (!shuttingDown.get()) throw e;
         } finally {
             frames = null;
             stop.run();
-            Runtime.getRuntime().removeShutdownHook(hook);
+            try {
+                Runtime.getRuntime().removeShutdownHook(hook);
+            } catch (IllegalStateException exiting) {
+                // The JVM has already started its hooks.
+            }
         }
     }
 
