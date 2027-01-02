@@ -17,7 +17,9 @@
 
 package org.photonvision.vision.processes;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -230,11 +232,14 @@ public class VisionModuleManagerTest {
             var conf5 = new CameraConfiguration(PVCameraInfo.fromFileInfo("Right", "/dev/video2"));
             USBCameraSource usbSimulation2 = new MockUsbCameraSource(conf5, 0x6366, 0x0c45);
 
-            var modules =
-                    List.of(testSource, testSource2, testSource3, usbSimulation, usbSimulation2)
-                            .stream()
-                            .map(vmm::addSource)
-                            .toList();
+            var first = vmm.addSource(testSource);
+            // Replay a UI traversal that began on the first runner before its peers registered.
+            var startup = vmm.getModules().iterator();
+            List.of(testSource2, testSource3, usbSimulation, usbSimulation2)
+                    .forEach(vmm::addSource);
+            assertSame(first, startup.next());
+            assertFalse(startup.hasNext());
+            var modules = vmm.getModules();
 
             System.out.println(
                     Arrays.toString(

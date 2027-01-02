@@ -20,6 +20,8 @@ python3 vio/test_worker.py -v
 The preparation step fetches a pinned subset into the ignored `vio/build/`
 and verifies eight WPILib Maven archives against [deps.sha256](deps.sha256).
 An existing clone can supply the same revision with `OTTER_REPO=/absolute/path/to/checkout`.
+Allow about 665 MiB for a local Linux build, including 131 MiB of cached
+archives and 499 MiB of extracted native libraries with debug information.
 Keep the executable together with its `linux/x86-64/shared` directory, preset
 file in `src/vio-core` and notices. Do not put those libraries on Atom's library path.
 
@@ -84,6 +86,11 @@ steady rate into estimated gyro bias. Treat `voLost` as degraded even when
 | Camera path | Frame and tag listeners, separate acquisition, VioManager, JNI with native Mat addresses | One pre-submit tap in VisionRunner. No cross-ABI pointers, change to capture, tag pipeline, frame ownership or asynchronous ONNX callbacks. |
 | Application | 18 Java files in the VIO package, SQL settings, HTTP handlers, UI, recording, calibration and PhotonLib | Main starts the optional service after the smoketest exit. Local JSON and NT only. No schema or vendordep change. |
 | Native core | Stereo tracking, PnP, ESKF, map reuse and tag localization | Unmodified LiveVio, ImuWireSample and their dependencies. No replay CLI, ROS, GTSAM, RK3588 RCDL runtime, XFeat weights or competing inference backend. |
+
+One startup fix also applies when VIO is off. A runner publishes the UI camera
+list while the next camera can still be registering. A concurrent change to
+the old ArrayList could kill that runner before its first frame. The module
+list now copies on registration or removal so readers see a stable snapshot.
 
 The tap copies grayscale bytes before pipeline ownership transfers, converting
 BGR when necessary. Only one unpaired image per eye and one pending pair are kept.
