@@ -1,0 +1,43 @@
+name: Stereo VIO
+on:
+  pull_request:
+    paths:
+      - "vio/**"
+      - "build.gradle"
+      - ".github/workflows/vio.yml"
+      - "photon-core/src/main/java/org/photonvision/vision/vio/**"
+  push:
+    branches: [main]
+    paths:
+      - "vio/**"
+      - "build.gradle"
+      - ".github/workflows/vio.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Fetch pinned sources and verify native dependencies
+        run: vio/prepare.sh
+      - name: Build worker independently of Gradle
+        run: make -C vio -j2 CXX=g++-14
+      - name: Check the relocated Linux package
+        shell: bash
+        run: |
+          set -euo pipefail
+          vio/package.sh
+          (cd vio/build && sha256sum -c SHA256SUMS)
+          tar -C "$RUNNER_TEMP" -xzf vio/build/atom-vio-linuxx86-64.tar.gz
+          export ATOM_VIO_WORKER="$RUNNER_TEMP/atom-vio/atom-vio"
+          unset LD_LIBRARY_PATH
+          ldd "$ATOM_VIO_WORKER" | tee "$RUNNER_TEMP/vio-libs.txt"
+          if grep -Eq 'not found|libopencv_.*\.so\.4\.10' "$RUNNER_TEMP/vio-libs.txt"; then exit 1; fi
+          python3 vio/test_worker.py -v
